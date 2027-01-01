@@ -1,0 +1,259 @@
+Imports System.IO
+Imports System.IO.Compression
+
+Public Class PackRequest
+    Public Property Sources As New List(Of String)
+    ''' <summary>The new archive. With Separate only its folder counts.</summary>
+    Public Property Target As String = ""
+    Public Property FormatId As String = "zip"
+    ''' <summary>0 = only put together … 4 = as small as possible.</summary>
+    Public Property Level As Integer = 2
+    Public Property Password As String = ""
+    Public Property HideNames As Boolean = True
+    ''' <summary>Size of each piece, 0 = one file.</summary>
+    Public Property VolumeBytes As Long
+    ''' <summary>One archive for each file or folder.</summary>
+    Public Property Separate As Boolean
+    Public Property Test As Boolean
+    ''' <summary>After a successful test the originals go to the Recycle Bin.</summary>
+    Public Property RemoveSources As Boolean
+End Class
+
+''' <summary>Makes new archives.</summary>
+Public Module Packer
+    Public ReadOnly Property SfxModule As String
+        Get
+            Return Path.Combine(Path.GetDirectoryName(Seven.Exe), "7z.sfx")
+        End Get
+    End Property
+
+    ''' <summary>Returns the files that were made.</summary>
+    Public Function Create(w As Work, q As PackRequest) As List(Of String)
+        Dim made As New List(Of String)
+        If q.Sources.Count = 0 Then Throw New UserException(T("Δεν έχεις βάλει αρχεία.", "You have not added any files."))
+        For Each s In q.Sources
+            If Not File.Exists(s) AndAlso Not Directory.Exists(s) Then Throw New UserException(T("Δεν υπάρχει πια: ", "It no longer exists: ") & s)
+        Next
+        If q.Password.Any(Function(c) AscW(c) > 126) AndAlso (q.FormatId = "zip" OrElse q.FormatId = "rar") Then
+            Throw New UserException(T("Για ZIP και RAR βάλε κωδικό με λατινικά γράμματα, αριθμούς και σύμβολα.", "For ZIP and RAR use a password with Latin letters, digits and symbols."))
+        End If
+        Dim f = Formats.ById(q.FormatId)
+        If q.Separate Then
+            Dim dir = Path.GetDirectoryName(q.Target)
+            w.ForEachPart(q.Sources.Count, Sub(i)
+                                        Dim s = q.Sources(i).TrimEnd("\"c, "/"c)
+                                        made.AddRange(One(w, q, f, {s}, Formats.Free(dir, If(Directory.Exists(s), Path.GetFileName(s), Path.GetFileNameWithoutExtension(s)), f.Ext)))
+                                    End Sub)
+        Else
+            made.AddRange(One(w, q, f, q.Sources, q.Target))
+        End If
+        If q.RemoveSources Then
+            w.Stage = T("Τα αρχικά πάνε στον Κάδο", "Moving the originals to the Recycle Bin") : w.Report(-1)
+            Trash.Send(q.Sources.Where(Function(s) Not made.Any(Function(m) Archive.IsUnder(m, s.TrimEnd("\"c)))).ToList())
+        End If
+        Return made
+    End Function
+
+    ''' <summary>Two files with the same name from different folders can't stand side by side in an archive.</summary>
+    Public Sub NoTwins(sources As IEnumerable(Of String))
+        Dim twin = sources.GroupBy(Function(s) Path.GetFileName(s.TrimEnd("\"c, "/"c)), StringComparer.OrdinalIgnoreCase).FirstOrDefault(Function(g) g.Count() > 1)
+        If twin IsNot Nothing Then Throw New UserException(T("Υπάρχουν δύο με το ίδιο όνομα: «", "Two of them have the same name: """) & twin.Key & T("». Μετονόμασε το ένα.", """. Rename one of them."))
+    End Sub
+
+    Private Function One(w As Work, q As PackRequest, f As PackFormat, sources As IReadOnlyList(Of String), target As String) As List(Of String)
+        NoTwins(sources)
+        Dim folder = Path.GetDirectoryName(target), mark = "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8), stage = Path.Combine(folder, mark)
+        Archive.Make(folder)
+        Try
+            Archive.Make(stage)
+            If OperatingSystem.IsWindows() Then File.SetAttributes(stage, FileAttributes.Directory Or FileAttributes.Hidden)
+            Dim whole = w.PartNow, testing = q.Test OrElse q.RemoveSources
+            If testing Then w.Part(whole.From, whole.From + (whole.UpTo - whole.From) * 0.85)
+            w.Stage = T("Συμπίεση", "Compressing")
+            Dim temp1 = Path.Combine(stage, Path.GetFileName(target)), missed = 0
+            Dim r = Seven.WithList(sources, Function(list) Make(w, q, f, sources, list, temp1, mark))
+            If r.Code > 1 Then Throw New UserException(Seven.Explain(r))
+            If r.Code = 1 Then
+                missed = Text.RegularExpressions.Regex.Matches(r.Output, "^(WARNING: |Cannot open )", Text.RegularExpressions.RegexOptions.Multiline).Count
+                If q.RemoveSources Then Throw New UserException(T("Κάποια αρχεία δεν διαβάστηκαν (ίσως είναι ανοιχτά σε άλλο πρόγραμμα), γι' αυτό δεν άλλαξα τίποτα.", "Some files could not be read (maybe they are open in another program), so nothing was changed."))
+                w.Warnings.Add(T("Κάποια αρχεία δεν διαβάστηκαν και δεν μπήκαν. Ίσως είναι ανοιχτά σε άλλο πρόγραμμα.", "Some files could not be read and are not in the archive. Maybe they are open in another program."))
+            End If
+            Dim files = Directory.GetFiles(stage).OrderBy(Function(x) x, StringComparer.OrdinalIgnoreCase).ToList()
+            If files.Count = 0 Then Throw New UserException(T("Δεν δημιουργήθηκε αρχείο.", "No archive was made."))
+            If testing Then
+                w.Part(whole.From + (whole.UpTo - whole.From) * 0.85, whole.UpTo)
+                TestNew(w, files(0), q.Password)
+                w.Part(whole.From, whole.UpTo)
+            End If
+            Dim made As New List(Of String)
+            If files.Count = 1 Then
+                ' asked for pieces but it fits in one: a plain archive
+                If File.Exists(target) Then Trash.Send({target})
+                File.Move(files(0), target)
+                made.Add(target)
+            Else
+                For Each x In files
+                    Dim t1 = Path.Combine(folder, Path.GetFileName(x))
+                    If File.Exists(t1) Then Trash.Send({t1})
+                    File.Move(x, t1)
+                    made.Add(t1)
+                Next
+            End If
+            Return made
+        Finally
+            Temp.Remove(stage)
+        End Try
+    End Function
+
+    Private Sub TestNew(w As Work, file As String, password As String)
+        Dim quiet As New Work() With {.LowPriority = w.LowPriority}
+        w.Stage = T("Έλεγχος του νέου αρχείου", "Testing the new archive")
+        If Formats.IsPackedTar(file) Then
+            Archive.Open(w, file).Test(w)
+        Else
+            Dim r = Seven.Run(w, {"t", "--", file}, password)
+            If r.Code <> 0 Then Throw New UserException(T("Το νέο αρχείο δεν πέρασε τον έλεγχο: ", "The new archive failed the test: ") & Seven.Explain(r))
+        End If
+    End Sub
+
+    ''' <summary>7-Zip's switches for zip, 7z, sfx, tar and wim. Also used for the command shown to the user.</summary>
+    Public Function Switches(q As PackRequest) As List(Of String)
+        Dim a As New List(Of String), mx = "-mx=" & {0, 1, 5, 7, 9}(q.Level)
+        Select Case q.FormatId
+            Case "zip"
+                a.AddRange({"-tzip", mx, "-mcu=on"})
+                If q.Password <> "" Then a.Add("-mem=AES256")
+            Case "7z", "sfx"
+                a.AddRange({"-t7z", mx})
+                If q.Password <> "" Then a.Add("-mhe=" & If(q.HideNames, "on", "off"))
+                If q.FormatId = "sfx" Then a.Add("-sfx" & SfxModule)
+            Case "tar", "wim" : a.Add("-t" & q.FormatId)
+        End Select
+        If q.VolumeBytes > 0 AndAlso {"zip", "7z"}.Contains(q.FormatId) Then a.Add("-v" & q.VolumeBytes & "b")
+        Return a
+    End Function
+
+    Private Function Make(w As Work, q As PackRequest, f As PackFormat, sources As IReadOnlyList(Of String), list As String, target As String, mark As String) As ToolRun
+        If q.FormatId = "rar" Then
+            ' Rar.exe reads lists in UTF-16 with -scul
+            File.WriteAllLines(list, sources, Text.Encoding.Unicode)
+            Dim a As New List(Of String) From {"a", "-m" & {0, 1, 3, 4, 5}(q.Level), "-ep1", "-r", "-y", "-scul", "-idcd", "-x*\" & mark & "*"}
+            If q.Password <> "" Then a.Add(If(q.HideNames, "-hp", "-p") & q.Password)
+            If q.VolumeBytes > 0 Then a.Add("-v" & q.VolumeBytes & "b")
+            a.AddRange({"--", target, "@" & list})
+            Dim r = Seven.Launch(w, Formats.RarExe, a, "")
+            If r.Code = 10 Then r.Code = 1
+            Return r
+        End If
+        If Not f.Id.StartsWith("tar.", StringComparison.Ordinal) Then
+            Return Seven.Run(w, {"a"}.Concat(Switches(q)).Concat({"-ssw", "-xr!" & mark, "-i@" & list, "--", target}), q.Password)
+        End If
+        ' one tar with everything flows straight into the compressor, without a temporary file
+        Dim total = sources.Sum(Function(s) SizeOf1(s)), second As ToolRun = Nothing
+        Dim feed = Function(into As Stream) Seven.Run(w, {"a", "-ttar", "-so", "-ssw", "-xr!" & mark, "-i@" & list, "--", "~"}, output:=Sub(s) w.Copy(s, into, total))
+        Dim first As ToolRun = Nothing
+        Select Case f.Id
+            Case "tar.zst"
+                Using o = File.Create(target), z As New ZstdSharp.CompressionStream(o, {1, 1, 3, 12, 19}(q.Level))
+                    z.SetParameter(ZstdSharp.Unsafe.ZSTD_cParameter.ZSTD_c_nbWorkers, Math.Min(16, Environment.ProcessorCount))
+                    first = feed(z)
+                End Using
+            Case "tar.br"
+                Using o = File.Create(target), z As New BrotliStream(o, New BrotliCompressionOptions With {.Quality = {1, 2, 5, 9, 11}(q.Level)})
+                    first = feed(z)
+                End Using
+            Case Else
+                Dim kind = If(f.Id = "tar.gz", "gzip", If(f.Id = "tar.xz", "xz", "bzip2"))
+                second = Seven.Run(w, {"a", "-t" & kind, "-mx=" & {1, 1, 5, 7, 9}(q.Level), "-si" & Formats.BaseName(target) & ".tar", "--", target}, input:=Sub(s) first = feed(s))
+        End Select
+        w.Token.ThrowIfCancellationRequested()
+        Return If(second IsNot Nothing AndAlso second.Code > first.Code, second, first)
+    End Function
+
+    Public Function SizeOf1(p As String) As Long
+        If File.Exists(p) Then Return New FileInfo(p).Length
+        If Not Directory.Exists(p) Then Return 0
+        Return New DirectoryInfo(p).EnumerateFiles("*", New EnumerationOptions With {.RecurseSubdirectories = True, .IgnoreInaccessible = True, .AttributesToSkip = FileAttributes.ReparsePoint}).Sum(Function(x) x.Length)
+    End Function
+
+    ''' <summary>Another format: unpack, pack, test. The old archive goes to the Recycle Bin only if asked and only after the test.</summary>
+    Public Function Convert(w As Work, file As String, q As PackRequest) As List(Of String)
+        w.Part(0, 35)
+        Dim a = Archive.Open(w, file), folder = Path.GetDirectoryName(a.SourcePath)
+        Archive.NeedSpace(folder, a.Info.TotalSize)
+        Dim stage = Path.Combine(folder, "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8))
+        Try
+            a.Extract(w, stage, ExtractPlace.Here, Overwrite.Replace)
+            Dim inside = Directory.GetFileSystemEntries(stage).ToList()
+            If inside.Count = 0 Then Throw New UserException(T("Το αρχείο είναι άδειο.", "The archive is empty."))
+            Dim q2 As New PackRequest With {.Sources = inside, .FormatId = q.FormatId, .Level = q.Level, .Password = q.Password, .HideNames = q.HideNames, .Test = True}
+            Dim ext = Formats.ById(q.FormatId).Ext
+            q2.Target = Formats.Free(folder, Formats.BaseName(file), ext)
+            w.Part(35, 100)
+            Dim made = Create(w, q2)
+            If q.RemoveSources Then Trash.Send(Pieces(a.SourcePath))
+            Return made
+        Finally
+            Temp.Remove(stage)
+        End Try
+    End Function
+
+    ''' <summary>All the files of a split archive, or just the one.</summary>
+    Public Function Pieces(first As String) As List(Of String)
+        Dim dir = Path.GetDirectoryName(first), name = Path.GetFileName(first), rx = ""
+        Dim m = Text.RegularExpressions.Regex.Match(name, "^(.*\.part)\d+(\.rar)$", Text.RegularExpressions.RegexOptions.IgnoreCase)
+        If m.Success Then
+            rx = "^" & Text.RegularExpressions.Regex.Escape(m.Groups(1).Value) & "\d+\.rar$"
+        ElseIf name.EndsWith(".001", StringComparison.Ordinal) Then
+            rx = "^" & Text.RegularExpressions.Regex.Escape(name.Substring(0, name.Length - 3)) & "\d{3}$"
+        ElseIf name.EndsWith(".rar", StringComparison.OrdinalIgnoreCase) OrElse name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
+            rx = "^" & Text.RegularExpressions.Regex.Escape(name.Substring(0, name.Length - 3)) & If(name.EndsWith("p"c) OrElse name.EndsWith("P"c), "z\d{2,3}$", "r\d{2,3}$")
+        End If
+        Dim all As New List(Of String) From {first}
+        If rx <> "" Then all.AddRange(Directory.GetFiles(dir).Where(Function(f) f <> first AndAlso Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), rx, Text.RegularExpressions.RegexOptions.IgnoreCase)))
+        Return all
+    End Function
+End Module
+
+''' <summary>The Recycle Bin.</summary>
+Public Module Trash
+    <Runtime.InteropServices.StructLayout(Runtime.InteropServices.LayoutKind.Sequential, CharSet:=Runtime.InteropServices.CharSet.Unicode)>
+    Private Structure SHFILEOPSTRUCT
+        Public hwnd As IntPtr
+        Public wFunc As UInteger
+        Public pFrom As IntPtr
+        Public pTo As IntPtr
+        Public fFlags As UShort
+        Public fAnyOperationsAborted As Integer
+        Public hNameMappings As IntPtr
+        Public lpszProgressTitle As IntPtr
+    End Structure
+    <Runtime.InteropServices.DllImport("shell32.dll", CharSet:=Runtime.InteropServices.CharSet.Unicode)>
+    Private Function SHFileOperationW(ByRef op As SHFILEOPSTRUCT) As Integer
+    End Function
+
+    ''' <summary>Windows still asks when something is too big for the bin and would be lost.</summary>
+    Public Sub Send(files As IReadOnlyList(Of String))
+        If Not OperatingSystem.IsWindows() Then
+            For Each f In files
+                If Directory.Exists(f) Then Directory.Delete(f, True) Else File.Delete(f)
+            Next
+            Return
+        End If
+        Dim runner As New Threading.Thread(Sub()
+                                          For i = 0 To files.Count - 1 Step 200
+                                              Dim from = Runtime.InteropServices.Marshal.StringToHGlobalUni(String.Join(ControlChars.NullChar, files.Skip(i).Take(200).Select(Function(f) f.TrimEnd("\"c))) & ControlChars.NullChar & ControlChars.NullChar)
+                                              Try
+                                                  Dim op As New SHFILEOPSTRUCT With {.wFunc = 3, .pFrom = from, .fFlags = &H40 Or &H10 Or &H4 Or &H400 Or &H4000}
+                                                  SHFileOperationW(op)
+                                              Finally
+                                                  Runtime.InteropServices.Marshal.FreeHGlobal(from)
+                                              End Try
+                                          Next
+                                      End Sub)
+        runner.SetApartmentState(Threading.ApartmentState.STA)
+        runner.Start()
+        runner.Join()
+        If files.Any(Function(f) File.Exists(f) OrElse Directory.Exists(f)) Then Throw New UserException(T("Κάτι δεν πήγε στον Κάδο Ανακύκλωσης. Ίσως είναι ανοιχτό σε άλλο πρόγραμμα.", "Something could not be moved to the Recycle Bin. Maybe it is open in another program."))
+    End Sub
+End Module
