@@ -1,0 +1,26 @@
+name: Update test
+
+# by hand, after a release: does the older version update itself to the new one?
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Older version'
+        required: true
+      to:
+        description: 'New version'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: pwsh
+        env:
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: ./installer/test-update.ps1 -From $env:FROM -To $env:TO
