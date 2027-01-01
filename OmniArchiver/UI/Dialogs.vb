@@ -210,6 +210,26 @@ Public Class InputDialog
     End Sub
 End Class
 
+Public Class CommentDialog
+    Inherits Dlg
+    Private ReadOnly _box As New TextBox With {.Multiline = True, .AcceptsReturn = True, .ScrollBars = ScrollBars.Vertical, .Size = New Size(440, 170), .MaxLength = 20000, .BorderStyle = BorderStyle.FixedSingle, .BackColor = Theme.Card, .ForeColor = Theme.Ink, .Margin = New Padding(0)}
+    Public ReadOnly Property Value As String
+        Get
+            Return _box.Text.Trim()
+        End Get
+    End Property
+    Public Sub New(file As String, text As String)
+        MyBase.New(T("Σχόλιο", "Comment"))
+        Say(file, True)
+        Say(T("Ένα σημείωμα που μένει μέσα στο αρχείο. Άφησέ το άδειο για να σβηστεί.", "A note that stays in the archive. Leave it empty to take it away."))
+        _box.Text = text : _box.AccessibleName = T("Σχόλιο", "Comment")
+        Body.Controls.Add(_box)
+        Finish(T("Αποθήκευση", "Save"))
+        ActiveControl = _box
+        AddHandler Shown, Sub() _box.Select(_box.TextLength, 0)
+    End Sub
+End Class
+
 Public Class ExtractDialog
     Inherits Dlg
     Private ReadOnly _box As TextBox
@@ -482,7 +502,6 @@ Public Class ProgressForm
         _slow.Checked = LowPriority : _w.LowPriority = LowPriority : _slow.Anchor = AnchorStyles.Left
         AddHandler _slow.CheckedChanged, Sub() _w.LowPriority = _slow.Checked
         AddHandler _pause.Click, Sub()
-                                     If Not _w.CanPause Then Return
                                      _w.Paused = Not _w.Paused
                                      _pause.Text = If(_w.Paused, T("Συνέχεια", "Continue"), T("Παύση", "Pause")) : _pause.Icon1 = If(_w.Paused, "play", "pause")
                                      If _w.Paused Then _clock.Stop() Else _clock.Start()
@@ -599,7 +618,6 @@ Public Class ProgressForm
     Private Sub Tick(sender As Object, e As EventArgs) Handles _t.Tick
         If _done OrElse IsDisposed Then Return
         If Not _shown AndAlso _clock.ElapsedMilliseconds > If(_main Is Nothing, 350, 700) Then Reveal()
-        If _pause.Visible <> _w.CanPause Then _pause.Visible = _w.CanPause
         Dim gone = "  ·  " & T("πέρασαν ", "elapsed ") & Fmt.Clock(_clock.Elapsed)
         If _w.Paused Then _time.Text = T("Σε παύση", "Paused") & gone : Return
         If _w.Token.IsCancellationRequested Then Return

@@ -35,7 +35,26 @@ Public Module OmniEngine
     <DllImport(D)> Private Function oa_repair(j As IntPtr, <MarshalAs(U)> damaged As String, <MarshalAs(U)> target As String) As Long
     End Function
 
-    ''' <summary>Code: password, damaged, notours, newer, old, open, memory, write, create, replace, norecord, toomuch, stopped.</summary>
+    <DllImport(D)> Private Sub oa_pause(j As IntPtr, [on] As Integer)
+    End Sub
+    <DllImport(D)> Private Function oa_phase(j As IntPtr) As Integer
+    End Function
+    <DllImport(D)> Private Function oa_comment(h As IntPtr, text As Byte(), n As Integer) As Integer
+    End Function
+    <DllImport(D)> Private Function oa_level(h As IntPtr) As Integer
+    End Function
+    <DllImport(D)> Private Function oa_solid(h As IntPtr) As Integer
+    End Function
+    <DllImport(D)> Private Function oa_recovery(h As IntPtr) As Integer
+    End Function
+    <DllImport(D)> Private Function oa_recovery_of(<MarshalAs(U)> path As String) As Integer
+    End Function
+    <DllImport(D)> Private Function oa_rename(j As IntPtr, h As IntPtr, pairs As Byte()) As Integer
+    End Function
+    <DllImport(D)> Private Function oa_set_comment(j As IntPtr, h As IntPtr, <MarshalAs(U)> text As String) As Integer
+    End Function
+
+    ''' <summary>Code: password, damaged, notours, newer, old, open, memory, write, create, replace, norecord, toomuch, stopped; Rename also: notfound, name (not allowed), exists.</summary>
     Public Class EngineException
         Inherits Exception
         Public ReadOnly Property Code As String
@@ -55,6 +74,15 @@ Public Module OmniEngine
         No = 0
         Yes = 1
         LargestBlocks = 2
+    End Enum
+    ''' <summary>What a job is doing. ArchivedBlocks: blocks of the old archive are carried over, and made again where data was deleted.</summary>
+    Public Enum Phase
+        Starting = 0
+        Packing = 1
+        Index = 2
+        RecoveryRecord = 3
+        ArchivedBlocks = 4
+        Repairing = 5
     End Enum
     Public Structure Options
         Public Level As Level
@@ -91,6 +119,7 @@ Public Module OmniEngine
         Private ReadOnly _gate As New Object
         Friend Sub Begin()
             SyncLock _gate : H = oa_job() : If Stopped Then oa_stop(H)
+                If Paused Then oa_pause(H, 1)
             End SyncLock
         End Sub
         Friend Sub Finish()
@@ -103,6 +132,24 @@ Public Module OmniEngine
                 If H <> IntPtr.Zero Then oa_stop(H)
             End SyncLock
         End Sub
+        Public ReadOnly Property Paused As Boolean
+        ''' <summary>Everything waits (within a moment, at the latest when the piece at hand is done) until Resume. RequestStop works while paused.</summary>
+        Public Sub Pause()
+            Hold(True)
+        End Sub
+        Public Sub [Resume]()
+            Hold(False)
+        End Sub
+        Private Sub Hold(x As Boolean)
+            SyncLock _gate
+                _Paused = x
+                If H <> IntPtr.Zero Then oa_pause(H, If(x, 1, 0))
+            End SyncLock
+        End Sub
+        Public Function Phase() As Phase
+            SyncLock _gate : Return If(H = IntPtr.Zero, OmniEngine.Phase.Starting, CType(oa_phase(H), Phase))
+            End SyncLock
+        End Function
         Public Function Progress() As (Percent As Double, Total As Long, Done As Long, Written As Long, Current As String)
             SyncLock _gate
                 If H = IntPtr.Zero Then Return (0, 0, 0, 0, "")
@@ -124,7 +171,7 @@ Public Module OmniEngine
         End Try
     End Function
 
-    ''' <summary>Makes an archive, or adds to one (same names are replaced). files: path on the disk, name inside with "/". Returns files that could not be read.</summary>
+    ''' <summary>Makes an archive, or adds to one (same names are replaced; an old file stays when the new one can't be read). files: path on the disk, name inside with "/". Returns files that could not be read.</summary>
     Public Function Pack(target As String, files As IEnumerable(Of (Disk As String, Name As String)), o As Options, j As Job) As List(Of String)
         Dim all = files.ToList(), b = Encoding.UTF8.GetBytes(String.Concat(all.Select(Function(f) f.Disk & vbLf & f.Name & vbLf)) & ChrW(0))
         If Not File.Exists(target) Then Return Run(j, Function(h) oa_write(h, target, IntPtr.Zero, Nothing, b, o.Level, o.Solid, If(o.Check, 1, 0), o.Recovery, o.Threads, If(o.Password, ""), "") = 0)
@@ -144,22 +191,56 @@ Public Module OmniEngine
         Return n
     End Function
 
+    ''' <summary>Percent of the recovery record of a file, 0 = none, -1 = the file can't be read. Works without the password and for damaged archives.</summary>
+    Public Function RecoveryPercent(path As String) As Integer
+        Return oa_recovery_of(path)
+    End Function
+
     Public NotInheritable Class Archive
         Implements IDisposable
         Private _h As IntPtr
         Private ReadOnly _path As String
         Public ReadOnly Property Entries As New List(Of Entry)
         Public ReadOnly Property Encrypted As Boolean
+        ''' <summary>What the archive was made with. Nothing = unknown (made before 0.5.0).</summary>
+        Public ReadOnly Property Level As Level?
+        Public ReadOnly Property Solid As Solid?
+        ''' <summary>Recovery record in percent, 0 = none.</summary>
+        Public ReadOnly Property Recovery As Integer
+        Public ReadOnly Property Comment As String
         Public Sub New(path As String, Optional password As String = "")
             Dim e(255) As Byte : _path = path : _h = oa_open(path, If(password, ""), e, e.Length)
             If _h = IntPtr.Zero Then Throw New EngineException(Text(e))
-            Encrypted = oa_encrypted(_h) <> 0
+            Encrypted = oa_encrypted(_h) <> 0 : Recovery = oa_recovery(_h)
+            Dim lv = oa_level(_h), so = oa_solid(_h), c(oa_comment(_h, Nothing, 0)) As Byte
+            If lv >= 0 Then Level = CType(lv, Level)
+            If so >= 0 Then Solid = CType(so, Solid)
+            oa_comment(_h, c, c.Length) : Comment = Text(c)
             Dim b(65600) As Byte
             For i = 0 To oa_count(_h) - 1
                 Dim f As Integer, s, p, m As Long, k = oa_item(_h, i, b, b.Length, f, s, p, m), x As New Entry With {.Index = i, .Name = Encoding.UTF8.GetString(b, 0, k), .IsFolder = f <> 0, .Size = s, .Packed = p}
                 If m > 0 AndAlso m < 2650467744000000000L Then x.Modified = Date.FromFileTime(m)
                 Entries.Add(x)
             Next
+        End Sub
+        ''' <summary>The options this archive was made with, for Pack and Delete. What is unknown comes from other.</summary>
+        Public Function OwnOptions(other As Options) As Options
+            If Level.HasValue Then other.Level = Level.Value
+            If Solid.HasValue Then other.Solid = Solid.Value
+            other.Recovery = Recovery
+            Return other
+        End Function
+        ''' <summary>Renames or moves files and folders: full path inside the archive, new full path. A folder takes its contents along. Nothing is packed again, and the recovery record stays. Close and open the archive afterwards.</summary>
+        Public Sub Rename(pairs As IEnumerable(Of (OldPath As String, NewPath As String)), j As Job)
+            Dim b = Encoding.UTF8.GetBytes(String.Concat(pairs.Select(Function(p) p.OldPath.TrimEnd("/"c) & vbLf & p.NewPath.TrimEnd("/"c) & vbLf)) & ChrW(0))
+            Run(j, Function(h) oa_rename(h, _h, b) = 0)
+        End Sub
+        Public Sub Rename(oldPath As String, newPath As String, j As Job)
+            Rename({(oldPath, newPath)}, j)
+        End Sub
+        ''' <summary>"" removes the comment. Nothing is packed again. Close and open the archive afterwards.</summary>
+        Public Sub SetComment(text As String, j As Job)
+            Run(j, Function(h) oa_set_comment(h, _h, If(text, "")) = 0)
         End Sub
         ''' <summary>which = Nothing: everything. existing: 0 keep the old file, 1 replace, 2 keep both. Returns the files with a problem.</summary>
         Public Function Extract(folder As String, j As Job, Optional which As IEnumerable(Of Entry) = Nothing, Optional strip As String = "", Optional existing As Integer = 1, Optional threads As Integer = 0) As List(Of String)
@@ -169,7 +250,7 @@ Public Module OmniEngine
         Public Function Test(j As Job) As List(Of String)
             Return Extract("", j)
         End Function
-        ''' <summary>Removes entries. The archive is written anew; close and open it afterwards.</summary>
+        ''' <summary>Removes entries; their data really leaves the archive, and blocks they shared with others are made again. The archive is written anew; close and open it afterwards.</summary>
         Public Sub Delete(which As IEnumerable(Of Entry), o As Options, j As Job)
             Dim gone As New HashSet(Of Integer)(which.Select(Function(e) e.Index))
             Rewrite(Entries.Select(Function(e) Not gone.Contains(e.Index)).ToArray(), {0}, o, j)

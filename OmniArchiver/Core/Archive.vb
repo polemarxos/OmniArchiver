@@ -21,12 +21,6 @@ Public Class Archive
             Return TypeOf _other Is OmniOutsider
         End Get
     End Property
-    ''' <summary>The .omni engine has no renaming.</summary>
-    Public ReadOnly Property CanRename As Boolean
-        Get
-            Return LockedWhy = "" AndAlso Not IsOmni
-        End Get
-    End Property
 
     Public ReadOnly Property Name As String
         Get
@@ -450,14 +444,21 @@ Public Class Archive
     End Sub
 
     Public Sub Rename(w As Work, item As String, newName As String)
-        If IsOmni Then Throw New UserException(T("Τα .omni δεν έχουν ακόμη μετονομασία.", ".omni archives can't rename yet."))
         newName = newName.Trim()
         If newName = "" OrElse newName.IndexOfAny("\/:*?""<>|".ToCharArray()) >= 0 OrElse newName = "." OrElse newName = ".." Then Throw New UserException(T("Αυτό το όνομα δεν γίνεται. Μην βάζεις \ / : * ? "" < > |", "This name is not possible. Don't use \ / : * ? "" < > |"))
         Dim cut = item.LastIndexOf("\"c), target = If(cut < 0, "", item.Substring(0, cut + 1)) & newName
         If target = item Then Return
         If Not target.Equals(item, StringComparison.OrdinalIgnoreCase) AndAlso Info.Items.Any(Function(i) IsUnder(i.Path, target)) Then Throw New UserException(T("Υπάρχει ήδη αρχείο με αυτό το όνομα.", "There is already a file with this name."))
         w.Stage = T("Μετονομασία", "Renaming")
+        If IsOmni Then EditOmni(w, Sub() Omni.Rename(w, SourcePath, Password, item, target)) : Return
         Edit(w, "rn", {"--", WorkPath, Native(item), Native(target)})
+    End Sub
+
+    ''' <summary>Only for .omni. "" takes the comment away.</summary>
+    Public Sub SetComment(w As Work, text As String)
+        w.Stage = T("Σχόλιο", "Comment")
+        If Not IsOmni Then Throw New UserException(T("Σχόλιο γράφεται μόνο στα .omni.", "Only .omni archives can get a comment here."))
+        EditOmni(w, Sub() Omni.SetComment(w, SourcePath, Password, text))
     End Sub
 
     Public Sub NewFolder(w As Work, folder As String, name As String)

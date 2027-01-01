@@ -66,7 +66,7 @@ Public Class OmniTests
         Dim made = Pack(Sub(q)
                             q.Level = level : q.Solid = solid : q.Recovery = recovery : q.Threads = threads : q.Test = True
                         End Sub), w As New Work(), a = Archive.Open(w, made)
-        Assert.Equal("OMNI", a.Info.Type) : Assert.Equal(9, a.Info.FileCount) : Assert.Equal(recovery, a.Info.Recovery) : Assert.Equal("", a.LockedWhy) : Assert.False(a.CanRename)
+        Assert.Equal("OMNI", a.Info.Type) : Assert.Equal(9, a.Info.FileCount) : Assert.Equal(recovery, a.Info.Recovery) : Assert.Equal("", a.LockedWhy) : Assert.Equal(Omni.LevelNames()(level), a.Info.Level) : Assert.Equal(solid > 0, a.Info.Solid)
         Assert.Contains(a.Info.Items, Function(i) i.IsDir AndAlso i.Path = "έγγραφα\άδειος\κι άλλος")
         a.Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask)
         Same(P("έγγραφα"), P("x/έγγραφα")) : Assert.Equal("one", File.ReadAllText(P("x/single.txt")))
@@ -74,7 +74,7 @@ Public Class OmniTests
         a.ExtractItems(w, {"έγγραφα\Συνταγές", "έγγραφα\numbers.csv"}, "έγγραφα", P("y"), Overwrite.Ask)
         Same(P("έγγραφα/Συνταγές"), P("y/Συνταγές")) : Assert.Equal(2, Directory.GetFileSystemEntries(P("y")).Length)
         Assert.Equal(File.ReadAllBytes(P("έγγραφα/numbers.csv")), File.ReadAllBytes(P("y/numbers.csv")))
-        Assert.True(w.CanPause) : Assert.Empty(w.Warnings)
+        Assert.Empty(w.Warnings)
         NoLeftovers(_dir)
     End Sub
 
@@ -94,15 +94,94 @@ Public Class OmniTests
         a.Delete(w, {"έγγραφα\again.bin"}) : Assert.False(has("έγγραφα\again.bin")) : Assert.True(has("έγγραφα\noise.bin"))
         a.Delete(w, {"έγγραφα\Συνταγές"}) : Assert.DoesNotContain(a.Info.Items, Function(i) i.Path.StartsWith("έγγραφα\Συνταγές"))
         Directory.CreateDirectory(P("z/single.txt")) : Assert.Throws(Of UserException)(Sub() a.Add(w, {P("z/single.txt")}, ""))
-        Assert.Throws(Of UserException)(Sub() a.Rename(w, "single.txt", "b.txt"))
+        a.SetComment(w, "πρώτη" & vbCrLf & "δεύτερη ✓") : Assert.Equal("πρώτη" & vbCrLf & "δεύτερη ✓", a.Info.Comment)
+        a.Rename(w, "single.txt", "μόνο ένα.txt") : Assert.True(has("μόνο ένα.txt")) : Assert.False(has("single.txt"))
+        a.Rename(w, "έγγραφα\sub", "υπο") : Assert.True(has("έγγραφα\υπο\νέα\βαθιά\β.txt")) : Assert.DoesNotContain(a.Info.Items, Function(i) i.Path.StartsWith("έγγραφα\sub"))
+        a.Rename(w, "έγγραφα\υπο", "ΥΠΟ") : Assert.True(has("έγγραφα\ΥΠΟ\readme.txt")) ' only the capitals
+        Assert.Throws(Of UserException)(Sub() a.Rename(w, "έγγραφα\readme.txt", "numbers.csv")) : Assert.Throws(Of UserException)(Sub() a.Rename(w, "έγγραφα\readme.txt", "..\x"))
+        a.Add(w, {P("single.txt")}, "") : Assert.Equal("πρώτη" & vbCrLf & "δεύτερη ✓", a.Info.Comment) ' it stays
+        a.Delete(w, {"single.txt"}) : Assert.Equal("πρώτη" & vbCrLf & "δεύτερη ✓", a.Info.Comment)
         Assert.Equal(5, a.Info.Recovery) : Assert.Equal(password <> "", a.Info.AnyEncrypted) : Assert.Equal(password <> "", a.HiddenNames)
         ' what should be there now, made by hand
         Directory.Delete(P("έγγραφα/Συνταγές"), True) : File.Delete(P("έγγραφα/again.bin")) : File.Copy(P("other/readme.txt"), P("έγγραφα/readme.txt"), True) : Directory.CreateDirectory(P("έγγραφα/καινούριος"))
-        Directory.Move(P("νέα"), P("έγγραφα/sub/νέα"))
+        Directory.Move(P("νέα"), P("έγγραφα/sub/νέα")) : Directory.Move(P("έγγραφα/sub"), P("έγγραφα/ΥΠΟ"))
         Dim b = Archive.Open(w, made)
         b.Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask) : b.Test(w)
-        Same(P("έγγραφα"), P("x/έγγραφα")) : Assert.Empty(w.Warnings)
+        Same(P("έγγραφα"), P("x/έγγραφα")) : Assert.Equal("one", File.ReadAllText(P("x/μόνο ένα.txt"))) : Assert.Empty(w.Warnings)
+        b.SetComment(w, "") : Assert.Equal("", b.Info.Comment)
         NoLeftovers(_dir)
+    End Sub
+
+    ''' <summary>Level, solid and recovery of the archive itself count, not the last choice in the window.</summary>
+    <Fact>
+    Public Sub Omni_keeps_its_own_settings_and_really_deletes()
+        If Not _on Then Return
+        Dim made = Pack(Sub(q)
+                            q.Level = 0 : q.Solid = 0 : q.Recovery = 3
+                        End Sub), w As New Work(), a = Archive.Open(w, made)
+        Omni.AddLevel = 3 : Omni.AddSolid = 2
+        Put("lines.txt", Text.Encoding.ASCII.GetBytes(String.Join(vbLf, Enumerable.Range(100000, 300000).Select(Function(n) n & ";" & CLng(n) * 7919))))
+        Dim size = New FileInfo(made).Length
+        a.Add(w, {P("lines.txt")}, "") : Assert.True(New FileInfo(made).Length > size + 3000000) ' not compressed, like the rest
+        a.Delete(w, {"lines.txt"}) : Assert.True(New FileInfo(made).Length < size + 20000)
+        Assert.Equal(Omni.LevelNames()(0), a.Info.Level) : Assert.False(a.Info.Solid) : Assert.Equal(3, a.Info.Recovery)
+        Omni.AddLevel = 1 : Omni.AddSolid = 1
+        ' solid: what was deleted is gone from the file
+        Dim secret(300000) As Byte
+        Call New Random(77).NextBytes(secret)
+        Put("s/μυστικό.bin", secret) : Put("s/άλλο.bin", secret.Reverse().ToArray())
+        Dim solid = Pack(Sub(q) q.Sources = New List(Of String) From {P("s")}, "solid"), part = secret.Skip(150000).Take(64).ToArray()
+        Dim inside = Function() File.ReadAllBytes(solid).AsSpan().IndexOf(part) >= 0
+        Assert.True(inside()) : size = New FileInfo(solid).Length
+        Dim c = Archive.Open(w, solid)
+        c.Delete(w, {"s\μυστικό.bin"}) : Assert.False(inside()) : Assert.True(New FileInfo(solid).Length < size - 280000)
+        c.Test(w) : c.Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask)
+        Assert.Equal(File.ReadAllBytes(P("s/άλλο.bin")), File.ReadAllBytes(P("x/s/άλλο.bin")))
+    End Sub
+
+    ''' <summary>Made with engine 0.4.0, which wrote neither level nor solid.</summary>
+    <Fact>
+    Public Sub Omni_of_the_older_engine()
+        If Not _on Then Return
+        Dim f = P("v04.omni"), w As New Work()
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "samples", "v04.omni"), f)
+        Dim a = Archive.Open(w, f)
+        Assert.Equal("", a.Info.Level) : Assert.Equal(5, a.Info.Recovery) : Assert.Equal(3, a.Info.FileCount)
+        a.Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask)
+        a.Delete(w, {"παλιά\β.bin"}) : a.Add(w, {P("single.txt")}, "παλιά") : a.Rename(w, "παλιά", "νέα") : a.SetComment(w, "ok") : a.Test(w)
+        Assert.Equal(5, a.Info.Recovery) : Assert.Equal("ok", a.Info.Comment)
+        a.Extract(w, P("y"), ExtractPlace.Here, Overwrite.Ask)
+        File.Delete(P("x/παλιά/β.bin")) : File.Copy(P("single.txt"), P("x/παλιά/single.txt")) : Same(P("x/παλιά"), P("y/νέα"))
+    End Sub
+
+    Private Shared Sub PauseIt(job As Action(Of Work), cancel As Boolean)
+        Dim w As New Work(), t = Threading.Tasks.Task.Run(Sub() job(w)), clock = Diagnostics.Stopwatch.StartNew()
+        While clock.ElapsedMilliseconds < 30000 AndAlso w.Percent <= 0 AndAlso Not t.IsCompleted : Threading.Thread.Sleep(5) : End While
+        Assert.False(t.IsCompleted)
+        w.Paused = True
+        Threading.Thread.Sleep(3000)
+        Dim p1 = w.Percent
+        Threading.Thread.Sleep(2500)
+        Assert.Equal(p1, w.Percent) : Assert.False(t.IsCompleted)
+        If cancel Then
+            clock.Restart() : w.Cancel()
+            Assert.ThrowsAny(Of OperationCanceledException)(Sub() t.GetAwaiter().GetResult()) : Assert.True(clock.ElapsedMilliseconds < 8000)
+        Else
+            w.Paused = False : t.GetAwaiter().GetResult()
+        End If
+    End Sub
+    <Fact>
+    Public Sub Omni_pause()
+        If Not _on Then Return
+        Dim big(12000000) As Byte
+        Call New Random(2).NextBytes(big)
+        For i = 0 To big.Length - 1 Step 3 : big(i) = 32 : Next
+        Put("big/a.bin", big)
+        Dim made = P("pause.omni"), q As New PackRequest With {.FormatId = "omni", .Level = 3, .Sources = New List(Of String) From {P("big")}, .Target = made}
+        PauseIt(Sub(w) Packer.Create(w, q), True) : Assert.False(File.Exists(made))
+        PauseIt(Sub(w) Packer.Create(w, q), False)
+        PauseIt(Sub(w) Archive.Open(w, made).Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask), False)
+        Same(P("big"), P("x/big")) : NoLeftovers(_dir)
     End Sub
 
     <Fact>
@@ -121,6 +200,11 @@ Public Class OmniTests
             Assert.Throws(Of UserException)(Sub() Pack(Sub(q) q.RemoveSources = True, "μισό"))
         End Using
         Assert.True(File.Exists(P("single.txt"))) : Assert.False(File.Exists(P("μισό.omni")))
+        ' nothing at all can be read: no empty archive
+        Using File.Open(P("single.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)
+            Assert.Throws(Of UserException)(Sub() Pack(Sub(q) q.Sources = New List(Of String) From {P("single.txt")}, "άδειο"))
+        End Using
+        Assert.False(File.Exists(P("άδειο.omni")))
     End Sub
 
     <Fact>
@@ -168,7 +252,7 @@ Public Class OmniTests
             Using s = File.Open(bad, FileMode.Open) : s.Seek(4, SeekOrigin.Begin) : s.WriteByte(v.Item1) : End Using
             Assert.Contains(v.Item2, Assert.Throws(Of UserException)(Sub() Archive.Open(New Work(), bad)).Message)
         Next
-        For Each code In {"password", "damaged", "notours", "newer", "old", "open", "memory", "write", "create", "replace", "norecord", "toomuch"} : Assert.DoesNotContain("engine stopped", Omni.Explain(code)) : Next
+        For Each code In {"password", "damaged", "notours", "newer", "old", "open", "memory", "write", "create", "replace", "norecord", "toomuch", "notfound", "name", "exists"} : Assert.DoesNotContain("engine stopped", Omni.Explain(code)) : Next
         NoLeftovers(_dir)
     End Sub
 
@@ -181,10 +265,10 @@ Public Class OmniTests
         Put("big/a.bin", big)
         Dim made = Pack(Sub(q) q.Sources = New List(Of String) From {P("big")}), before = File.ReadAllBytes(made)
         Dim stopAt = Sub(job As Action(Of Work))
-                         Dim w As New Work(), seen = False, clock = Diagnostics.Stopwatch.StartNew()
+                         Dim w As New Work(), clock = Diagnostics.Stopwatch.StartNew()
                          Dim t = Threading.Tasks.Task.Run(Sub() job(w))
-                         While clock.ElapsedMilliseconds < 20000 AndAlso w.Percent <= 0 AndAlso Not t.IsCompleted : seen = seen OrElse Not w.CanPause : Threading.Thread.Sleep(5) : End While
-                         Assert.True(seen OrElse Not w.CanPause) : clock.Restart()
+                         While clock.ElapsedMilliseconds < 20000 AndAlso w.Percent <= 0 AndAlso Not t.IsCompleted : Threading.Thread.Sleep(5) : End While
+                         clock.Restart()
                          w.Cancel()
                          Assert.ThrowsAny(Of OperationCanceledException)(Sub() t.GetAwaiter().GetResult())
                          Assert.True(clock.ElapsedMilliseconds < 8000)
@@ -238,7 +322,17 @@ Public Class OmniTests
         Packer.Create(w, New PackRequest With {.FormatId = "omni", .Level = 1, .Recovery = 2, .Sources = New List(Of String) From {P("μεγάλο")}, .Target = made})
         say("packed " & New FileInfo(made).Length)
         Spoil(made, New FileInfo(made).Length \ 2, 20000)
-        Dim r = Omni.Repair(w, made) : say("repaired " & r.Sectors) : Assert.True(r.Sectors > 0)
+        Dim marks As New List(Of Double), busy = 1
+        Dim watch = Threading.Tasks.Task.Run(Sub()
+                                                 While Threading.Volatile.Read(busy) = 1
+                                                     If marks.Count = 0 OrElse marks.Last() <> w.Percent Then marks.Add(w.Percent)
+                                                     Threading.Thread.Sleep(200)
+                                                 End While
+                                             End Sub)
+        Dim r = Omni.Repair(w, made)
+        Threading.Volatile.Write(busy, 0) : watch.Wait()
+        say("repairing showed " & marks.Where(Function(m) m > 0).Count() & " percents") : Assert.True(marks.Where(Function(m) m > 0).Count() > 10)
+        say("repaired " & r.Sectors) : Assert.True(r.Sectors > 0)
         File.Delete(made) : File.Delete(src)
         Dim a = Archive.Open(w, r.Made)
         a.Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask) : say("extracted")
@@ -246,7 +340,8 @@ Public Class OmniTests
         Directory.Delete(P("x"), True)
         Put("νέο.txt", {65})
         a.Add(w, {P("νέο.txt")}, "μεγάλο") : say("added") : a.Delete(w, {"μεγάλο\μικρό.txt"}) : say("deleted")
-        a.ExtractItems(w, {"μεγάλο\ταινία.bin"}, "μεγάλο", P("y"), Overwrite.Ask) : say("extracted again")
+        a.Rename(w, "μεγάλο", "άλλο") : say("renamed") : Assert.Equal(2, a.Info.Recovery)
+        a.ExtractItems(w, {"άλλο\ταινία.bin"}, "άλλο", P("y"), Overwrite.Ask) : say("extracted again")
         Assert.Equal(before, hash(P("y/ταινία.bin"))) : Assert.Equal(2, a.Info.FileCount)
     End Sub
 End Class

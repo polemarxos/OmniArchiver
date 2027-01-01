@@ -17,3 +17,7 @@
 
 
 
+*.omni binary
+*.ace binary
+*.dll binary
+*.exe binary

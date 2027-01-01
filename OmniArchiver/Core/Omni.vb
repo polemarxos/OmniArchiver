@@ -7,7 +7,7 @@ Imports System.Threading
 Public Module Omni
     Public Const Ending As String = ".omni"
     Private _ready As Boolean
-    ''' <summary>How files are packed that are added to an archive: the archive doesn't say how it was made.</summary>
+    ''' <summary>For files added to an archive that doesn't say how it was made (engine 0.4.0).</summary>
     Public Property AddLevel As Integer = 1
     Public Property AddSolid As Integer = 1
     Public Property Threads As Integer
@@ -46,16 +46,18 @@ Public Module Omni
             Case "replace" : Return T("Το παλιό αρχείο δεν αντικαταστάθηκε. Ίσως είναι ανοιχτό σε άλλο πρόγραμμα. Δεν άλλαξε τίποτα.", "The old file could not be replaced. Maybe it is open in another program. Nothing was changed.")
             Case "norecord" : Return T("Δεν έχει recovery record, οπότε δεν επισκευάζεται. Το recovery record μπαίνει όταν φτιάχνεται το αρχείο.", "It has no recovery record, so it can't be repaired. The record is added when the archive is made.")
             Case "toomuch" : Return T("Η ζημιά είναι μεγαλύτερη από όσο διορθώνει το recovery record.", "The damage is more than the recovery record can repair.")
+            Case "notfound" : Return T("Δεν βρέθηκε πια μέσα στο αρχείο.", "It is no longer in the archive.")
+            Case "name" : Return T("Αυτό το όνομα δεν γίνεται.", "This name is not possible.")
+            Case "exists" : Return T("Υπάρχει ήδη αρχείο με αυτό το όνομα.", "There is already a file with this name.")
         End Select
         Return T("Η μηχανή .omni σταμάτησε: ", "The .omni engine stopped: ") & code
     End Function
 
-    ''' <summary>One call of the engine with progress and cancel. It can't pause.</summary>
-    Private Function Run(Of R)(w As Work, recovery As Integer, body As Func(Of OmniEngine.Job, R)) As R
+    ''' <summary>One call of the engine with progress, pause and cancel.</summary>
+    Private Function Run(Of R)(w As Work, body As Func(Of OmniEngine.Job, R)) As R
         Ready()
         w.Breathe()
-        w.CanPause = False : w.Paused = False
-        Dim j As New OmniEngine.Job(), gate As New Object(), gentle = False, ended As New ManualResetEvent(False)
+        Dim j As New OmniEngine.Job(), stage = w.Stage, gate As New Object(), gentle = False, ended As New ManualResetEvent(False)
         Dim gently = Sub(on1 As Boolean)
                          If on1 = gentle OrElse Not OperatingSystem.IsWindows() Then Return
                          gentle = on1
@@ -65,13 +67,16 @@ Public Module Omni
                        If Not Monitor.TryEnter(gate) Then Return
                        Try
                            gently(w.LowPriority)
+                           If w.Paused <> j.Paused Then
+                               If w.Paused Then j.Pause() Else j.Resume()
+                           End If
                            Dim p = j.Progress()
                            If p.Current <> "" Then w.FileName = p.Current.Replace("/"c, "\"c)
-                           If recovery > 0 AndAlso p.Percent >= 99.9 Then
-                               w.Stage = T("Γράφεται το recovery record", "Writing the recovery record") : w.Report(-1)
-                           Else
-                               w.Report(If(p.Percent <= 0, -1, Math.Min(99, p.Percent)))
-                           End If
+                           Select Case j.Phase()
+                               Case OmniEngine.Phase.RecoveryRecord : w.Stage = T("Γράφεται το recovery record", "Writing the recovery record")
+                               Case OmniEngine.Phase.Packing, OmniEngine.Phase.ArchivedBlocks, OmniEngine.Phase.Repairing : w.Stage = stage
+                           End Select
+                           w.Report(If(p.Percent <= 0, -1, Math.Min(99, p.Percent)))
                        Finally
                            Monitor.Exit(gate)
                        End Try
@@ -86,7 +91,7 @@ Public Module Omni
         Finally
             watch.Dispose(ended) : ended.WaitOne() : ended.Dispose()
             gently(False)
-            w.CanPause = True
+            w.Stage = stage
         End Try
     End Function
 
@@ -101,24 +106,14 @@ Public Module Omni
     End Function
 
     Friend Function Extract(w As Work, a As OmniEngine.Archive, dest As String, which As IEnumerable(Of OmniEngine.Entry)) As List(Of String)
-        Return Run(w, 0, Function(j) a.Extract(dest, j, which, threads:=Threads))
-    End Function
-
-    ''' <summary>Size of the recovery record in percent, 0 = none. It is written at the very end of the file.</summary>
-    Public Function RecoveryOf(file As String) As Integer
-        Dim b(63) As Byte
-        Using s = New FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
-            If s.Length < 64 Then Return 0
-            s.Seek(-64, SeekOrigin.End) : s.ReadExactly(b)
-        End Using
-        Return If(Text.Encoding.ASCII.GetString(b, 56, 7) = "OMNIREC", Math.Max(0, Math.Min(100, BitConverter.ToInt32(b, 12))), 0)
+        Return Run(w, Function(j) a.Extract(dest, j, which, threads:=Threads))
     End Function
 
     ' ------------------------------------------------------------ making and changing
 
     ''' <summary>
     ''' Every file and folder with its name inside. Links to folders are left out, because they can go round in circles.
-    ''' What can't be read goes to "missed" and not to the engine: for a name that is already inside it would drop the old file.
+    ''' Folders that can't be read go to "missed"; the engine itself says which files it could not read.
     ''' </summary>
     Private Function Collect(w As Work, sources As IEnumerable(Of String), prefix As String, leaveOut As String, missed As List(Of String)) As List(Of (Disk As String, Name As String))
         Dim all As New List(Of (Disk As String, Name As String))
@@ -133,7 +128,6 @@ Public Module Omni
                            all.Add((p, name))
                            For Each e In inside : take(e, name & "/" & Path.GetFileName(e)) : Next
                        Else
-                           Using File.Open(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite Or FileShare.Delete) : End Using
                            all.Add((p, name))
                        End If
                    Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
@@ -153,17 +147,22 @@ Public Module Omni
         If files.Count = 0 Then Throw New UserException(T("Κανένα αρχείο δεν διαβάζεται.", "None of the files can be read."))
         Dim o = OmniEngine.Defaults()
         o.Level = CType(Math.Max(0, Math.Min(3, q.Level)), OmniEngine.Level) : o.Solid = CType(q.Solid, OmniEngine.Solid) : o.Recovery = q.Recovery : o.Threads = q.Threads : o.Password = q.Password
-        missed.AddRange(Run(w, q.Recovery, Function(j) OmniEngine.Pack(target, files, o, j)))
+        missed.AddRange(Run(w, Function(j) OmniEngine.Pack(target, files, o, j)))
+        If missed.Count > 0 AndAlso missed.Count >= files.Where(Function(f) Not Directory.Exists(f.Disk)).Count() Then Throw New UserException(T("Κανένα αρχείο δεν διαβάζεται. Ίσως είναι ανοιχτά σε άλλο πρόγραμμα.", "None of the files can be read. Maybe they are open in another program."))
         Return New ToolRun With {.Code = If(missed.Count = 0, 0, 1), .Output = String.Join(vbLf, missed.Select(Function(m) "WARNING: " & m))}
     End Function
 
-    Private Function Settings1(file As String, password As String) As OmniEngine.Options
+    ''' <summary>The level, solid and recovery record that the archive has already.</summary>
+    Private Function OwnOptions(a As OmniEngine.Archive, file As String, password As String) As OmniEngine.Options
         Dim o = OmniEngine.Defaults()
         o.Level = CType(AddLevel, OmniEngine.Level) : o.Solid = CType(AddSolid, OmniEngine.Solid) : o.Threads = Threads : o.Password = password
-        o.Recovery = RecoveryOf(file) ' an archive that had one keeps it
-        Archive.NeedSpace(Path.GetDirectoryName(file), New FileInfo(file).Length) ' it is written anew and then takes the old one's place
-        Return o
+        RoomFor(file)
+        Return a.OwnOptions(o)
     End Function
+    ''' <summary>Every change writes the archive anew, and then it takes the old one's place.</summary>
+    Private Sub RoomFor(file As String)
+        Archive.NeedSpace(Path.GetDirectoryName(file), New FileInfo(file).Length)
+    End Sub
 
     ''' <summary>"folder" is where they go inside, "" = the top. Files of the same name are replaced.</summary>
     Friend Sub Add(w As Work, file As String, password As String, info As ArcInfo, sources As IEnumerable(Of String), folder As String)
@@ -174,20 +173,41 @@ Public Module Omni
             If there.TryGetValue(f.Name.Replace("/"c, "\"c), isDir) AndAlso isDir <> Directory.Exists(f.Disk) Then Throw New UserException(T("Μέσα υπάρχει ήδη φάκελος ή αρχείο με αυτό το όνομα: ", "There is already a folder or a file with this name inside: ") & f.Name)
         Next
         If files.Count > 0 Then
-            Dim o = Settings1(file, password)
-            missed.AddRange(Run(w, o.Recovery, Function(j) OmniEngine.Pack(file, files, o, j)))
+            Dim o As OmniEngine.Options
+            Using a = Open(file, password) : o = OwnOptions(a, file, password) : End Using
+            missed.AddRange(Run(w, Function(j) OmniEngine.Pack(file, files, o, j)))
         End If
         If missed.Count > 0 Then w.Warnings.Add(T("Δεν διαβάστηκαν και δεν μπήκαν: ", "These could not be read and were not added: ") & String.Join(", ", missed.Take(4).Select(Function(m) Path.GetFileName(m))) & If(missed.Count > 4, "…", ""))
     End Sub
 
     Friend Sub Delete(w As Work, file As String, password As String, items As IReadOnlyList(Of String))
-        Dim o = Settings1(file, password)
         Using a = Open(file, password)
+            Dim o = OwnOptions(a, file, password)
             Dim gone = a.Entries.Where(Function(e) items.Any(Function(p) Archive.IsUnder(e.Name.Replace("/"c, "\"c), p))).ToList()
-            Run(w, o.Recovery, Function(j)
-                                   a.Delete(gone, o, j)
-                                   Return 0
-                               End Function)
+            Run(w, Function(j)
+                       a.Delete(gone, o, j)
+                       Return 0
+                   End Function)
+        End Using
+    End Sub
+
+    ''' <summary>Full paths inside the archive. A folder takes its contents along, nothing is packed again.</summary>
+    Friend Sub Rename(w As Work, file As String, password As String, item As String, target As String)
+        RoomFor(file)
+        Using a = Open(file, password)
+            Run(w, Function(j)
+                       a.Rename(item.Replace("\"c, "/"c), target.Replace("\"c, "/"c), j)
+                       Return 0
+                   End Function)
+        End Using
+    End Sub
+    Friend Sub SetComment(w As Work, file As String, password As String, text As String)
+        RoomFor(file)
+        Using a = Open(file, password)
+            Run(w, Function(j)
+                       a.SetComment(text.Replace(vbCrLf, vbLf).Trim(), j)
+                       Return 0
+                   End Function)
         End Using
     End Sub
 
@@ -196,7 +216,7 @@ Public Module Omni
         w.Stage = T("Επισκευή", "Repairing") : w.FileName = Path.GetFileName(file) : w.Report(-1)
         Dim dir = Path.GetDirectoryName(Path.GetFullPath(file)), target = Formats.Free(dir, Path.GetFileNameWithoutExtension(file) & T(" (επισκευή)", " (repaired)"), Ending)
         Archive.NeedSpace(dir, New FileInfo(file).Length)
-        Dim n = Run(w, 0, Function(j) OmniEngine.Repair(file, target, j))
+        Dim n = Run(w, Function(j) OmniEngine.Repair(file, target, j))
         If n > 0 Then Return (target, n)
         ' nothing replaced in the data: was the end of the file all right too?
         Try
@@ -216,7 +236,8 @@ Public Class OmniOutsider
 
     Public Overrides Function List(w As Work, file As String, password As String) As ArcInfo
         Using a = Omni.Open(file, password)
-            Dim info As New ArcInfo With {.Type = "OMNI", .Recovery = Omni.RecoveryOf(file)}
+            Dim info As New ArcInfo With {.Type = "OMNI", .Recovery = a.Recovery, .Comment = a.Comment.Replace(vbCrLf, vbLf).Replace(vbLf, vbCrLf), .Solid = a.Solid.GetValueOrDefault() <> OmniEngine.Solid.No}
+            If a.Level.HasValue Then info.Level = Omni.LevelNames()(a.Level.Value)
             info.Items = a.Entries.Select(Function(e) New ArcItem With {.Path = e.Name.Replace("/"c, "\"c), .IsDir = e.IsFolder, .Size = e.Size, .Packed = e.Packed, .Modified = e.Modified.GetValueOrDefault(), .Encrypted = a.Encrypted AndAlso Not e.IsFolder}).ToList()
             Return info
         End Using

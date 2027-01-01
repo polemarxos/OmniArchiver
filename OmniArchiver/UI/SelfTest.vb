@@ -91,17 +91,7 @@ Public Module SelfTest
             pose("14-quick", New QuickDialog())
             Dim quick1 As New QuickDialog()
             quick1.Choose("omni") : pose("20-omni-quick", quick1)
-            Dim looked = Async Sub()
-                             Await Task.Delay(1600)
-                             Dim p = Application.OpenForms.OfType(Of ProgressForm)().First()
-                             check("no pause button for omni", Not Find(p, GetType(Btn)).Any(Function(b) b.Visible AndAlso b.Text = T("Παύση", "Pause")))
-                             Await shot("21-no-pause", p)
-                         End Sub
-            looked()
-            ProgressForm.Run(f, "", Sub(w)
-                                        w.CanPause = False : w.Stage = T("Συμπίεση", "Compressing") : w.FileName = T("Φωτογραφίες\IMG_20260711.jpg", "Photos\IMG_20260711.jpg")
-                                        For i = 1 To 40 : w.Report(i) : Threading.Thread.Sleep(80) : Next
-                                    End Sub, True)
+            pose("21-omni-comment", New CommentDialog(Path.GetFileName(own), T("Διακοπές του 2026." & vbCrLf & "Οι φωτογραφίες είναι όλες εδώ.", "Holidays of 2026." & vbCrLf & "All the photos are here.")))
             For Each id In {"zpaq", "arc", "pea", "lpaq8"}
                 Dim kind = id, made = ""
                 check(id, ProgressForm.Run(f, "", Sub(w) made = Packer.Create(w, New PackRequest With {.Sources = New List(Of String) From {Path.Combine(trip, T("Πρόγραμμα.txt", "Plan.txt"))}, .FormatId = kind, .Level = 1, .Target = trip & Formats.ById(kind).Ext, .Test = True})(0)) AndAlso f.OpenArchive(made))
