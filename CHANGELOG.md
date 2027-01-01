@@ -2,7 +2,7 @@
 
 ## 1.4.1
 
-- The progress window shows the percent and the time left from the start, for every format. ZPAQ, ARC, PEA and PAQ show them too
+- The progress window shows the percent and the time left from the start, for every format. ZPAQ, ARC, PEA and PAQ show them too, and PAQ8O tells exactly how far it is
 - While a big folder is searched, it shows how many files have been found
 - The time left follows the speed of the last while instead of the average since the start
 - .omni: the percent goes up evenly with the time, and the engine itself tells the time left

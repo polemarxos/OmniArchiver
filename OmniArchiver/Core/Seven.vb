@@ -31,7 +31,7 @@ Public Module Seven
 
     Public Function Launch(w As Work, program As String, args As IEnumerable(Of String), dir As String,
                            Optional input As Action(Of Stream) = Nothing, Optional output As Action(Of Stream) = Nothing,
-                           Optional reads As Long = 0, Optional windowIsError As Boolean = False) As ToolRun
+                           Optional reads As Long = 0, Optional windowIsError As Boolean = False, Optional prints As Boolean = False) As ToolRun
         If Not File.Exists(program) Then Throw New UserException(T("Λείπει από τον φάκελο tools το πρόγραμμα ", "This program is missing from the tools folder: ") & Path.GetFileName(program) & T(". Κάνε ξανά εγκατάσταση.", ". Please install again."))
         Dim psi As New ProcessStartInfo(program) With {.UseShellExecute = False, .CreateNoWindow = True, .WorkingDirectory = If(dir = "", Path.GetTempPath(), dir),
             .RedirectStandardInput = True, .RedirectStandardOutput = True, .RedirectStandardError = True, .StandardOutputEncoding = Utf8, .StandardErrorEncoding = Utf8}
@@ -39,7 +39,7 @@ Public Module Seven
         w.Breathe()
         Using p = Process.Start(psi)
             w.Add(p)
-            Dim failed = False, seen As New Stopwatch(), told = False, top = 0.0
+            Dim failed = False, seen As New Stopwatch(), told = prints, top = 0.0
             ' what the program prints and what it has read: the larger one counts, unless it prints every step (alone)
             Dim lift = Sub(percent As Double, alone As Boolean)
                            SyncLock seen
@@ -47,7 +47,7 @@ Public Module Seven
                                If percent > top Then top = percent : w.Report(percent)
                            End SyncLock
                        End Sub
-            ' "reads" = how much the program will read in all; "windowIsError" = it only opens a window to complain
+            ' "reads" = how much the program will read in all; "windowIsError" = it only opens a window to complain; "prints" = it tells itself how far it is, and reads more than once
             Dim watch = If(Not OperatingSystem.IsWindows() OrElse (reads <= 0 AndAlso Not windowIsError), Nothing,
                            New Threading.Timer(Sub()
                                                    Try
@@ -113,6 +113,7 @@ Public Module Seven
 
     ' FreeArc writes " 0.8%", ZPAQ "14.54% 0:00:08 + C:/a/b.bin 59334019" or "… > C:/out/b.bin"
     Private ReadOnly Others As New Regex("^\s*(?:(\d{1,3}(?:\.\d+)?)%\s*)?(?:\d+:\d\d:\d\d\s+)?(?:[+>]\s+(.+?)(?:\s+\d+(?:\s+->\s+\d+)?)?|\[\d+\.\.\d+\].*)?\s*$", RegexOptions.Compiled)
+    Private ReadOnly PaqStart As New Regex("^.+ (\d+) ->  *(\d+)$", RegexOptions.Compiled)
     Private ReadOnly Scan As New Regex("^\s*(\d+)M\s+(?:(\d+)\s+)?Scan\b", RegexOptions.Compiled)
 
     ''' <summary>7-Zip rewrites one line with backspaces; every piece like " 42% 3 + name" is a progress report, the rest is text.</summary>
@@ -133,9 +134,15 @@ Public Module Seven
                         End If
                         Return True
                     End Function
+        Dim size = 0L
         ' for the other programs; True = the piece was only about progress
         Dim reports = Function(s As String) As Boolean
-                          Dim m = If(other AndAlso show AndAlso s.Length < 2000, Others.Match(s), Match.Empty)
+                          If Not other OrElse Not show OrElse s.Length > 2000 Then Return False
+                          ' PAQ8O: "name 600000 ->      4096", then only the place it has come to
+                          Dim start = PaqStart.Match(s), place = 0L
+                          If start.Success Then size = Long.Parse(start.Groups(1).Value) : place = Long.Parse(start.Groups(2).Value)
+                          If size > 0 AndAlso (start.Success OrElse (s.Length = 12 AndAlso Long.TryParse(s, NumberStyles.AllowLeadingWhite, CultureInfo.InvariantCulture, place))) Then lift(Math.Min(99.9, place * 100.0 / size), True) : Return True
+                          Dim m = Others.Match(s)
                           If Not m.Success OrElse Not (m.Groups(1).Success OrElse m.Groups(2).Success) Then Return False
                           If m.Groups(1).Success Then lift(Math.Min(99.9, Double.Parse(m.Groups(1).Value, CultureInfo.InvariantCulture)), Not s.Contains(":"c))
                           If m.Groups(2).Success Then

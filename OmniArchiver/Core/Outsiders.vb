@@ -283,7 +283,7 @@ Public Module Sealed
         Try
             Directory.CreateDirectory(o)
             Mirror.One(file, Path.Combine(dir, "in"))
-            Dim r = Seven.Launch(w, Toolbox.Tool(tool), args, dir, reads:=size)
+            Dim r = Seven.Launch(w, Toolbox.Tool(tool), args, dir, reads:=size, prints:=tool = "paq8o")
             If r.Code = 0 AndAlso Directory.EnumerateFileSystemEntries(o).Any() Then after(o)
             Return r
         Finally

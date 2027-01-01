@@ -230,7 +230,7 @@ Public Module Packer
     ''' <summary>The PAQ programs know only the computer's own alphabet: plain names here, the real one afterwards.</summary>
     Private Function Plain(w As Work, tool As String, args As String(), tar As String, target As String, total As Long) As ToolRun
         Dim dir = Path.GetDirectoryName(tar), made = Path.Combine(dir, "out." & tool)
-        Dim r = Seven.Launch(w, Toolbox.Tool(tool), args, dir, reads:=total)
+        Dim r = Seven.Launch(w, Toolbox.Tool(tool), args, dir, reads:=total, prints:=tool = "paq8o")
         If r.Code = 0 AndAlso File.Exists(made) Then File.Move(made, target)
         Return r
     End Function
