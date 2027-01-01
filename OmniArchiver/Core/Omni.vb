@@ -76,7 +76,9 @@ Public Module Omni
                                Case OmniEngine.Phase.RecoveryRecord : w.Stage = T("Γράφεται το recovery record", "Writing the recovery record")
                                Case OmniEngine.Phase.Packing, OmniEngine.Phase.ArchivedBlocks, OmniEngine.Phase.Repairing : w.Stage = stage
                            End Select
-                           w.Report(If(p.Percent <= 0, -1, Math.Min(99, p.Percent)))
+                           w.PartLeft = j.RemainingSeconds() : w.Report(Math.Min(99.9, p.Percent))
+                       Catch ex As ComponentModel.Win32Exception
+                           ' Windows didn't let the priority be changed: it goes on as it was
                        Finally
                            Monitor.Exit(gate)
                        End Try
@@ -89,7 +91,7 @@ Public Module Omni
             If ex.Code = "password" Then Throw New WrongPasswordException()
             Throw New UserException(Explain(ex.Code))
         Finally
-            watch.Dispose(ended) : ended.WaitOne() : ended.Dispose()
+            watch.Dispose(ended) : ended.WaitOne() : ended.Dispose() : w.PartLeft = -1
             gently(False)
             w.Stage = stage
         End Try
@@ -117,7 +119,8 @@ Public Module Omni
     ''' </summary>
     Private Function Collect(w As Work, sources As IEnumerable(Of String), prefix As String, leaveOut As String, missed As List(Of String)) As List(Of (Disk As String, Name As String))
         Dim all As New List(Of (Disk As String, Name As String))
-        Dim take As Action(Of String, String) = Nothing
+        Dim take As Action(Of String, String) = Nothing, stage = w.Stage
+        w.Stage = T("Βρίσκω τα αρχεία", "Finding the files")
         take = Sub(p, name)
                    w.Breathe()
                    If leaveOut <> "" AndAlso Path.GetFileName(p).StartsWith(leaveOut, StringComparison.Ordinal) Then Return
@@ -125,7 +128,7 @@ Public Module Omni
                        If Directory.Exists(p) Then
                            If New DirectoryInfo(p).LinkTarget IsNot Nothing Then missed.Add(p) : Return
                            Dim inside = Directory.GetFileSystemEntries(p)
-                           all.Add((p, name))
+                           all.Add((p, name)) : w.FileName = all.Count.ToString("N0", Fmt.Culture()) & If(all.Count = 1, T(" αρχείο", " file"), T(" αρχεία", " files"))
                            For Each e In inside : take(e, name & "/" & Path.GetFileName(e)) : Next
                        Else
                            all.Add((p, name))
@@ -138,6 +141,7 @@ Public Module Omni
             Dim p = s.TrimEnd("\"c, "/"c)
             take(p, prefix & Path.GetFileName(p))
         Next
+        w.Stage = stage
         Return all
     End Function
 

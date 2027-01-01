@@ -39,6 +39,8 @@ Public Module OmniEngine
     End Sub
     <DllImport(D)> Private Function oa_phase(j As IntPtr) As Integer
     End Function
+    <DllImport(D)> Private Function oa_remaining(j As IntPtr) As Double
+    End Function
     <DllImport(D)> Private Function oa_comment(h As IntPtr, text As Byte(), n As Integer) As Integer
     End Function
     <DllImport(D)> Private Function oa_level(h As IntPtr) As Integer
@@ -150,11 +152,18 @@ Public Module OmniEngine
             SyncLock _gate : Return If(H = IntPtr.Zero, OmniEngine.Phase.Starting, CType(oa_phase(H), Phase))
             End SyncLock
         End Function
+        Private _last As (Percent As Double, Total As Long, Done As Long, Written As Long, Current As String) = (0, 0, 0, 0, "")
+        ''' <summary>Seconds the job will still take, pauses left out; -1 = not known yet. Ask a few times a second: the answer is kept steady.</summary>
+        Public Function RemainingSeconds() As Double
+            SyncLock _gate : Return If(H = IntPtr.Zero, -1, oa_remaining(H))
+            End SyncLock
+        End Function
+        ''' <summary>Percent is the share of the time that has passed, and never goes back.</summary>
         Public Function Progress() As (Percent As Double, Total As Long, Done As Long, Written As Long, Current As String)
             SyncLock _gate
-                If H = IntPtr.Zero Then Return (0, 0, 0, 0, "")
+                If H = IntPtr.Zero Then Return _last ' also after the end
                 Dim c(4095) As Byte, t, d, w As Long, p = oa_progress(H, t, d, w, c, c.Length)
-                Return (Math.Min(100, p / 10.0), t, d, w, Text(c))
+                _last = (Math.Min(100, p / 10.0), t, d, w, Text(c)) : Return _last
             End SyncLock
         End Function
     End Class

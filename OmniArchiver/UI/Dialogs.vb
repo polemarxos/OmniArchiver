@@ -481,7 +481,8 @@ Public Class ProgressForm
     Private ReadOnly _slow As CheckBox = Theme.Tick(T("Σιγά, για να δουλεύω άνετα", "Go easy while I work"))
     Private WithEvents _t As New Timer With {.Interval = 60}
     Private ReadOnly _clock As New Diagnostics.Stopwatch()
-    Private _done As Boolean, _shown As Boolean, _since As Double = -1
+    Private _done As Boolean, _shown As Boolean
+    Private ReadOnly _left As New TimeLeft()
     Private _asking As Notice
     ''' <summary>The main window, when it leaves the screen while this one works.</summary>
     Private _main As MainForm
@@ -622,9 +623,9 @@ Public Class ProgressForm
         If _w.Paused Then _time.Text = T("Σε παύση", "Paused") & gone : Return
         If _w.Token.IsCancellationRequested Then Return
         Dim p = _w.Percent, s = _clock.Elapsed.TotalSeconds
-        _bar.Show1(p) : _stage.Text = _w.Stage & If(_w.Stage = "", " ", "…") : _file.Text = _w.FileName
-        If p > 0 AndAlso _since < 0 Then _since = s
-        Dim left1 = If(p >= 1 AndAlso s - _since > 2, T("μένουν περίπου ", "about ") & Fmt.Time((s - _since) * (100 - p) / p) & T("", " left"), T("υπολογίζω πόσο μένει…", "working out the time left…"))
+        _bar.Show1(If(p < 0.5, -1, p)) : _stage.Text = _w.Stage & If(_w.Stage = "", " ", "…") : _file.Text = _w.FileName
+        Dim secs = _left.Ask(s, p, _w.LeftByPart())
+        Dim left1 = If(secs >= 0, T("μένουν περίπου ", "about ") & Fmt.Time(secs) & T("", " left"), T("υπολογίζω πόσο μένει…", "working out the time left…"))
         _time.Text = If(p < 0, gone.TrimStart(" "c, "·"c), CInt(Math.Floor(p)) & "%" & gone & "  ·  " & left1)
         If p >= 0 AndAlso Not IsDisposed Then
             Dim title = CInt(Math.Floor(p)) & "% – " & _w.Stage

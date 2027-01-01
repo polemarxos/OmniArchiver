@@ -25,7 +25,7 @@ Copy-Item "$n\pea.exe" "$tools\pea"; Copy-Item "$lic\copying.txt" "$tools\pea\Li
 Copy-Item "$n\res\bin\lpaq\lpaq8.exe", "$o\res\paq\paq8o.exe" "$tools\paq"; Copy-Item "$lic\third-parties\paq COPYING.txt" "$tools\paq\License.txt"
 Copy-Item "$PSScriptRoot\bin\zpaq64.exe", "$PSScriptRoot\bin\License.txt" "$tools\zpaq"
 # OmniArchiver's own engine for .omni, version 0.5.0
-if ((Get-FileHash "$PSScriptRoot\bin\engine.dll" -Algorithm SHA256).Hash -ne 'f273cc987f561cf66b8811544ab814b2c6a27909e2ba5b7dab44a046eaee9fd3') { throw 'Wrong checksum: engine.dll' }
+if ((Get-FileHash "$PSScriptRoot\bin\engine.dll" -Algorithm SHA256).Hash -ne '1d64e0b7f70fd9a5758639e61e0fd6c2af90d564ee51d5830912a0d004843ad2') { throw 'Wrong checksum: engine.dll' }
 Copy-Item "$PSScriptRoot\bin\engine.dll" "$tools\omni"
 Copy-Item "$PSScriptRoot\THIRD-PARTY.txt" $tools
 Remove-Item $tmp -Recurse -Force

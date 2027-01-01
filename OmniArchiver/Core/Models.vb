@@ -73,6 +73,37 @@ Public Enum ExtractPlace
 End Enum
 
 ''' <summary>One running job: progress, questions, pause and cancel. The window reads the values with a timer.</summary>
+Public Class TimeLeft
+    Private ReadOnly _seen As New Queue(Of (At As Double, P As Double))
+    Private _shown As Double = -1, _last As Double
+
+    ''' <summary>Seconds left by the speed of the last while, -1 = not known yet. known = what the work itself says, or -1.</summary>
+    Public Function Ask(now As Double, percent As Double, Optional known As Double = -1) As Double
+        If percent < 0 Then Return -1
+        If _seen.Count > 0 AndAlso percent < _seen.Last().P - 0.01 Then _seen.Clear() : _shown = -1
+        If _seen.Count = 0 OrElse now - _seen.Last().At >= 0.4 Then _seen.Enqueue((now, percent))
+        ' looks back a third of the time, at least 15 seconds: old speeds say little when the files change
+        While _seen.Count > 2 AndAlso _seen(1).At <= now - Math.Max(15, now / 3) : _seen.Dequeue() : End While
+        Dim first = _seen.Peek(), left1 = known
+        If known < 0 Then
+            If now - first.At < 2 OrElse percent - first.P < 0.3 Then
+                If _shown >= 0 Then _shown = Math.Max(1, _shown - (now - _last)) : _last = now
+                Return _shown
+            End If
+            left1 = (now - first.At) * (100 - percent) / (percent - first.P)
+        End If
+        If _shown < 0 Then
+            _shown = left1
+        Else
+            ' calm, but quicker towards the end
+            Dim d = Math.Max(0, now - _last) : _shown = Math.Max(0, _shown - d)
+            _shown += (left1 - _shown) * (1 - Math.Exp(-d / If(known >= 0, 0.5, Math.Clamp(left1 * 0.06, 1, 5))))
+        End If
+        _last = now
+        Return _shown
+    End Function
+End Class
+
 Public Class Work
     Private ReadOnly _cts As New CancellationTokenSource()
     Private ReadOnly _gate As New ManualResetEventSlim(True)
@@ -81,6 +112,8 @@ Public Class Work
 
     ''' <summary>0-100, or -1 when it is not known.</summary>
     Public Property Percent As Double = -1
+    ''' <summary>Seconds left of the current part, when whoever does the work knows it; else -1.</summary>
+    Public Property PartLeft As Double = -1
     Public Property Stage As String = ""
     Public Property FileName As String = ""
     ''' <summary>Things that did not go perfectly but did not stop the job.</summary>
@@ -102,7 +135,7 @@ Public Class Work
 
     ''' <summary>The next steps count for this part of the whole bar.</summary>
     Public Sub Part(from As Double, upTo As Double)
-        _from = from : _span = upTo - from
+        _from = from : _span = upTo - from : PartLeft = -1
     End Sub
     Public ReadOnly Property PartNow As (From As Double, UpTo As Double)
         Get
@@ -112,6 +145,12 @@ Public Class Work
     Public Sub Report(p As Double)
         Percent = If(p < 0, -1, _from + _span * Math.Min(100, p) / 100)
     End Sub
+    ''' <summary>Seconds left of everything, -1 = not known that way: the parts that follow take as long as their share says.</summary>
+    Public Function LeftByPart() As Double
+        Dim s = PartLeft, p = Percent, span = _span, done = If(span > 0, (p - _from) / span, 0)
+        If s < 0 OrElse p < 0 OrElse span <= 0 OrElse done < 0 Then Return -1
+        Return s + s / Math.Max(0.02, 1 - done) * Math.Max(0, 100 - _from - span) / span
+    End Function
     ''' <summary>Splits the current part between several steps.</summary>
     Public Sub ForEachPart(count As Integer, step1 As Action(Of Integer))
         Dim p = PartNow

@@ -76,8 +76,10 @@ Public Module Packer
             Archive.Make(stage)
             If OperatingSystem.IsWindows() Then File.SetAttributes(stage, FileAttributes.Directory Or FileAttributes.Hidden)
             Dim whole = w.PartNow, testing = q.Test OrElse q.RemoveSources
-            If testing Then w.Part(whole.From, whole.From + (whole.UpTo - whole.From) * 0.85)
-            w.Stage = T("Συμπίεση", "Compressing")
+            ' the strong levels of .omni and PAQ and ZPAQ take about as long to read back as to make
+            Dim share = If(q.FormatId.Contains("paq", StringComparison.Ordinal), 0.55, If(q.FormatId = "omni" AndAlso q.Level >= 2, 0.7, 0.85))
+            If testing Then w.Part(whole.From, whole.From + (whole.UpTo - whole.From) * share)
+            w.Stage = T("Συμπίεση", "Compressing") : w.Report(0) : w.FileName = Path.GetFileName(sources(0).TrimEnd("\"c, "/"c))
             Dim temp1 = Path.Combine(stage, Path.GetFileName(target)), missed = 0
             Dim r = Seven.WithList(sources, Function(list) Make(w, q, f, sources, list, temp1, mark))
             If r.Code > 1 Then Throw New UserException(Seven.Explain(r))
@@ -89,7 +91,7 @@ Public Module Packer
             Dim files = Directory.GetFiles(stage).OrderBy(Function(x) x, StringComparer.OrdinalIgnoreCase).ToList()
             If files.Count = 0 Then Throw New UserException(T("Δεν δημιουργήθηκε αρχείο.", "No archive was made."))
             If testing Then
-                w.Part(whole.From + (whole.UpTo - whole.From) * 0.85, whole.UpTo)
+                w.Part(whole.From + (whole.UpTo - whole.From) * share, whole.UpTo)
                 TestNew(w, files(0), q.Password)
                 w.Part(whole.From, whole.UpTo)
             End If
@@ -190,7 +192,10 @@ Public Module Packer
         ' PAQ packs one file, and PEA keeps only names of the computer's own alphabet: a tar around them keeps everything
         If q.FormatId.Contains("paq8", StringComparison.Ordinal) OrElse (q.FormatId = "pea" AndAlso Not AllAscii(sources)) Then
             tar = Path.Combine(Temp.NewFolder(), "files.tar")
+            Dim whole = w.PartNow, most = whole.From + (whole.UpTo - whole.From) * If(q.FormatId = "pea", 0.1, 0.02)
+            w.Part(whole.From, most)
             Dim r = Seven.Run(w, {"a", "-ttar", "-ssw", "-i@" & list, "--", tar})
+            w.Part(most, whole.UpTo) : w.Report(0) : w.FileName = Path.GetFileName(target)
             If r.Code > 1 Then Return r
             total = New FileInfo(tar).Length
         End If

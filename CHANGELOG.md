@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1
+
+- The progress window shows the percent and the time left from the start, for every format. ZPAQ, ARC, PEA and PAQ show them too
+- While a big folder is searched, it shows how many files have been found
+- The time left follows the speed of the last while instead of the average since the start
+- .omni: the percent goes up evenly with the time, and the engine itself tells the time left
+- .omni: much faster with many small files (7700 files of 170 MB: 78 s instead of 170 s)
+
 ## 1.4.0
 
 - New format .omni, made by OmniArchiver's own engine. It is experimental: the format may still change, so don't keep files you need only in .omni

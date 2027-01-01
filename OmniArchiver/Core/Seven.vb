@@ -39,14 +39,21 @@ Public Module Seven
         w.Breathe()
         Using p = Process.Start(psi)
             w.Add(p)
-            Dim failed = False, seen As New Stopwatch()
+            Dim failed = False, seen As New Stopwatch(), told = False, top = 0.0
+            ' what the program prints and what it has read: the larger one counts, unless it prints every step (alone)
+            Dim lift = Sub(percent As Double, alone As Boolean)
+                           SyncLock seen
+                               If alone Then told = True
+                               If percent > top Then top = percent : w.Report(percent)
+                           End SyncLock
+                       End Sub
             ' "reads" = how much the program will read in all; "windowIsError" = it only opens a window to complain
             Dim watch = If(Not OperatingSystem.IsWindows() OrElse (reads <= 0 AndAlso Not windowIsError), Nothing,
                            New Threading.Timer(Sub()
                                                    Try
-                                                       If reads > 0 Then
+                                                       If reads > 0 AndAlso Not told Then
                                                            Dim done = ProcessControl.BytesRead(p)
-                                                           If done > 0 Then w.Report(Math.Min(99, done * 100.0 / reads))
+                                                           If done > 0 Then lift(Math.Min(99, done * 100.0 / reads), False)
                                                        End If
                                                        ' a complaint waits for a click; a window that only flashes by is none
                                                        If windowIsError Then
@@ -58,7 +65,8 @@ Public Module Seven
                                                                failed = True : p.Kill(True)
                                                            End If
                                                        End If
-                                                   Catch ex As Exception When TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is ComponentModel.Win32Exception
+                                                   Catch ex As Exception
+                                                       ' only a look at the progress: whatever goes wrong here must not end the program
                                                    End Try
                                                End Sub, Nothing, 60, 60))
             Try
@@ -77,7 +85,7 @@ Public Module Seven
                                            End Sub)
                     End If
                     Dim text = ""
-                    If output Is Nothing Then text = ReadOutput(p.StandardOutput, w, input Is Nothing) Else output(p.StandardOutput.BaseStream)
+                    If output Is Nothing Then text = ReadOutput(p.StandardOutput, w, input Is Nothing, If(reads > 0, lift, Nothing)) Else output(p.StandardOutput.BaseStream)
                     p.WaitForExit()
                     w.Token.ThrowIfCancellationRequested()
                     Dim r As New ToolRun With {.Code = If(failed, -1, p.ExitCode), .Output = text & vbLf & err.Result}
@@ -103,17 +111,49 @@ Public Module Seven
 
     Private ReadOnly Progress As New Regex("^\s*(\d{1,3})%(?:\s+\d+)?(?:\s+[-+UTDR=.]\s+(.+?))?\s*$", RegexOptions.Compiled)
 
+    ' FreeArc writes " 0.8%", ZPAQ "14.54% 0:00:08 + C:/a/b.bin 59334019" or "… > C:/out/b.bin"
+    Private ReadOnly Others As New Regex("^\s*(?:(\d{1,3}(?:\.\d+)?)%\s*)?(?:\d+:\d\d:\d\d\s+)?(?:[+>]\s+(.+?)(?:\s+\d+(?:\s+->\s+\d+)?)?|\[\d+\.\.\d+\].*)?\s*$", RegexOptions.Compiled)
+    Private ReadOnly Scan As New Regex("^\s*(\d+)M\s+(?:(\d+)\s+)?Scan\b", RegexOptions.Compiled)
+
     ''' <summary>7-Zip rewrites one line with backspaces; every piece like " 42% 3 + name" is a progress report, the rest is text.</summary>
-    Private Function ReadOutput(r As StreamReader, w As Work, show As Boolean) As String
+    Private Function ReadOutput(r As StreamReader, w As Work, show As Boolean, lift As Action(Of Double, Boolean)) As String
         Dim text As New StringBuilder(), line As New StringBuilder(), buf(8191) As Char
+        Dim stage = w.Stage, before = w.FileName, scanning = False, other = lift IsNot Nothing
+        Dim found = Sub(percent As Double)
+                        If scanning Then scanning = False : w.Stage = stage : w.FileName = before
+                        w.Report(percent)
+                    End Sub
+        ' a big folder takes time before the first percent: meanwhile it shows how many files have been found
+        Dim scans = Function(s As String) As Boolean
+                        Dim m = If(other OrElse Not s.Contains(" Scan", StringComparison.Ordinal), Match.Empty, Scan.Match(s))
+                        If Not m.Success Then Return False
+                        If show Then
+                            scanning = True : w.Stage = T("Βρίσκω τα αρχεία", "Finding the files")
+                            If m.Groups(2).Success Then w.FileName = Long.Parse(m.Groups(2).Value).ToString("N0", Fmt.Culture()) & T(" αρχεία, ", " files, ") & Fmt.Size(Long.Parse(m.Groups(1).Value) << 20)
+                        End If
+                        Return True
+                    End Function
+        ' for the other programs; True = the piece was only about progress
+        Dim reports = Function(s As String) As Boolean
+                          Dim m = If(other AndAlso show AndAlso s.Length < 2000, Others.Match(s), Match.Empty)
+                          If Not m.Success OrElse Not (m.Groups(1).Success OrElse m.Groups(2).Success) Then Return False
+                          If m.Groups(1).Success Then lift(Math.Min(99.9, Double.Parse(m.Groups(1).Value, CultureInfo.InvariantCulture)), Not s.Contains(":"c))
+                          If m.Groups(2).Success Then
+                              Dim name = m.Groups(2).Value.Replace("/"c, "\"c), cut = name.IndexOf("\~omniarchiver-", StringComparison.Ordinal)
+                              If cut >= 0 Then cut = name.IndexOf("\"c, cut + 1)
+                              w.FileName = name.Substring(cut + 1)
+                          End If
+                          Return True
+                      End Function
         Dim flush = Sub()
                         If line.Length = 0 Then Return
                         Dim s = line.ToString()
                         line.Clear()
+                        If scans(s) OrElse reports(s) Then Return
                         Dim m = If(s.Contains("%"c), Progress.Match(s), Match.Empty)
                         If m.Success Then
                             If show Then
-                                w.Report(Integer.Parse(m.Groups(1).Value))
+                                found(Integer.Parse(m.Groups(1).Value))
                                 If m.Groups(2).Success Then w.FileName = m.Groups(2).Value
                             End If
                         Else
@@ -135,8 +175,12 @@ Public Module Seven
             Next
             ' 7-Zip waits between reports, so what has arrived is shown at once
             If line.Length > 0 AndAlso line.Length < 600 AndAlso show Then
-                Dim m = Progress.Match(line.ToString())
-                If m.Success Then w.Report(Integer.Parse(m.Groups(1).Value))
+                Dim s = line.ToString(), m = If(other, Match.Empty, Progress.Match(s))
+                If m.Success Then
+                    found(Integer.Parse(m.Groups(1).Value))
+                ElseIf Not scans(s) AndAlso s.EndsWith("%"c) Then
+                    reports(s)
+                End If
             End If
         Loop
         flush()

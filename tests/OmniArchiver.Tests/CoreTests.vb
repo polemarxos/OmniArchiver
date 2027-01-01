@@ -229,6 +229,52 @@ Public Class CoreTests
         Next
     End Sub
 
+    ''' <summary>Every format shows a percent that never goes back within a part, and a file name.</summary>
+    <Theory>
+    <InlineData("7z", 30)> <InlineData("zip", 30)> <InlineData("tar.gz", 30)> <InlineData("tar.xz", 20)> <InlineData("tar.zst", 60)> <InlineData("omni", 20)> <InlineData("zpaq", 30)> <InlineData("arc", 120)> <InlineData("pea", 20)> <InlineData("lpaq8", 4)> <InlineData("paq8o", 1)>
+    Public Sub Every_format_shows_how_far_it_is(id As String, megabytes As Integer)
+        If {"zpaq", "arc", "pea", "lpaq8", "paq8o"}.Contains(id) AndAlso Not OperatingSystem.IsWindows() Then Return
+        Dim r As New Random(5), many = P("much") : Directory.CreateDirectory(many)
+        For k = 0 To 3
+            Dim b(megabytes * 250000 - 1) As Byte
+            For i = 0 To b.Length - 1 : b(i) = CByte(r.Next(If(k Mod 2 = 0, 256, 20))) : Next
+            File.WriteAllBytes(Path.Combine(many, "part" & k & ".bin"), b)
+        Next
+        For Each back In {False, True}
+            Dim w As New Work(), seen As New List(Of Double), names As New HashSet(Of String), clock = Diagnostics.Stopwatch.StartNew(), first = -1.0, un = back, target = P("go" & Formats.ById(id).Ext)
+            Dim t = Threading.Tasks.Task.Run(Sub()
+                                                 If un Then
+                                                     Archive.Open(w, target).Extract(w, P("back"), ExtractPlace.Here, Overwrite.Replace)
+                                                 Else
+                                                     Packer.Create(w, New PackRequest With {.FormatId = id, .Level = 2, .Sources = New List(Of String) From {many}, .Target = target})
+                                                 End If
+                                             End Sub)
+            While Not t.Wait(10)
+                If seen.Count = 0 OrElse seen.Last() <> w.Percent Then seen.Add(w.Percent)
+                If w.FileName <> "" Then names.Add(w.FileName)
+                If first < 0 AndAlso w.Percent > 0 Then first = clock.Elapsed.TotalSeconds
+            End While
+            Console.WriteLine($"{id} {If(un, "unpack", "pack")}: {clock.Elapsed.TotalSeconds:0.0} s, first percent after {first:0.0} s, {seen.Count} steps, names: {String.Join(" | ", names.Take(4))}; {String.Join(" ", seen.Where(Function(x, i) i Mod Math.Max(1, seen.Count \ 15) = 0).Select(Function(x) x.ToString("0")))}")
+            If Not un OrElse clock.Elapsed.TotalSeconds > 2 Then Assert.True(seen.Where(Function(v) v > 1 AndAlso v < 100).Distinct().Count() >= 4, id & ": " & String.Join(",", seen))
+            If Not un Then Assert.NotEmpty(names)
+        Next
+    End Sub
+
+    <Fact>
+    Public Sub Time_left_follows_the_speed()
+        ' quick for 20 seconds, then ten times slower
+        Dim t1 As New TimeLeft(), p = 0.0, last = 0.0
+        For s = 0 To 200
+            last = t1.Ask(s, p) : p += If(s < 20, 2.0, 0.2)
+        Next
+        Assert.InRange(last, (100 - p) / 0.2 * 0.8, (100 - p) / 0.2 * 1.25)
+        Assert.Equal(-1.0, New TimeLeft().Ask(0, 5))
+        ' what the work itself says counts, with the parts that follow
+        Dim w As New Work()
+        w.Part(0, 80) : w.PartLeft = 40 : w.Report(50)
+        Assert.InRange(w.LeftByPart(), 59, 61)
+    End Sub
+
     <Fact>
     Public Sub Progress_moves()
         Dim big(80000000) As Byte
