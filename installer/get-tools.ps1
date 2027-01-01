@@ -8,9 +8,9 @@ function Get-Checked($url, $hash) {
   if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $hash) { throw "Wrong checksum: $url" }
   $f
 }
-$seven = 'https://github.com/ip7z/7zip/releases/download/26.07/'; $pea = 'https://github.com/peazip/PeaZip/releases/download/'
-$small = Get-Checked ($seven + '7zr.exe') '62eaefc9b69b9e9946438f552ba465521988c10611ed5e703e6bbb15747f2beb'
-$full  = Get-Checked ($seven + '7z2607-x64.exe') '8e060d5a418d7f546bfe731676c8eccf7955f529f17b15a33bf4059200c37e49'
+$seven = 'https://github.com/ip7z/7zip/releases/download/26.06/'; $pea = 'https://github.com/peazip/PeaZip/releases/download/'
+$small = Get-Checked ($seven + '7zr.exe') 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc'
+$full  = Get-Checked ($seven + '7z2606-x64.exe') '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec'
 $new   = Get-Checked ($pea + '11.5.0/peazip_portable-11.5.0.WIN64.zip') 'b9e438e3c1b252a57407fce4abc08d3b398b25c4ad8825fd09867ba9967d5c20'
 $old   = Get-Checked ($pea + '5.7.0/peazip_portable-5.7.0.WIN64.zip') '6715ac0c41dc8265450ffa29ceea6466feb92675019e18b6eb03d50d52e2671f'
 $tools = Join-Path $Target 'tools'

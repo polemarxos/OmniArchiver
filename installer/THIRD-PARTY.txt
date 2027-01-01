@@ -1,6 +1,6 @@
 OmniArchiver is MIT licensed. It comes with these programs, unchanged, each in its own folder with its licence:
 
-7zip\   7-Zip 26.07, Igor Pavlov. GNU LGPL, with the unRAR restriction. https://www.7-zip.org
+7zip\   7-Zip 26.06, Igor Pavlov. GNU LGPL, with the unRAR restriction. https://www.7-zip.org
 arc\    FreeArc 0.67, Bulat Ziganshin. GNU GPL. https://github.com/Bulat-Ziganshin/FA  http://freearc.sourceforge.net
 zpaq\   zpaq 7.15, Matt Mahoney. Public domain. http://mattmahoney.net/dc/zpaq.html
 pea\    PEA, Giorgio Tani. GNU LGPL 3. https://github.com/peazip/PeaZip
