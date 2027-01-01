@@ -5,3 +5,4 @@ publish/
 tools/7zip/
 *.user
 .vs/
+!/installer/bin/

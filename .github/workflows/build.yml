@@ -65,15 +65,15 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
           -p:DebugType=none -p:Version=${{ steps.ver.outputs.version }} -o publish
 
-      - name: 7-Zip into the tools folder
+      - name: Helper programs into the tools folder
         shell: pwsh
         run: ./installer/get-tools.ps1 -Target publish
 
       # a failing test stops the build, so nothing is released
-      - name: Tests with the real 7-Zip
+      - name: Tests with the real programs
         shell: pwsh
         run: |
-          $env:SEVEN_EXE = "$PWD\publish\tools\7zip\7z.exe"
+          $env:SEVEN_EXE = "$PWD\publish\tools\7zip\7z.exe"; $env:TOOLS_ROOT = "$PWD\publish\tools"
           dotnet test tests/OmniArchiver.Tests/OmniArchiver.Tests.vbproj -c Release
           if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
 
@@ -87,6 +87,10 @@ jobs:
             Get-Content "shots/$lang/selftest.txt"
             if ((Get-Content "shots/$lang/selftest.txt" -Tail 1) -ne 'ALL OK') { throw 'the self-test failed' }
           }
+
+      - name: Right-click menu
+        shell: pwsh
+        run: ./installer/test-menu.ps1 -Exe "$PWD\publish\OmniArchiver.exe"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

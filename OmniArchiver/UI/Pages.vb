@@ -265,17 +265,55 @@ Public Class SettingsPage
                                                    End Sub
         head(T("Εμφάνιση", "Appearance"))
         Row(SizeType.AutoSize).Controls.Add(pair(T("Γλώσσα", "Language"), lang1)) : Row(SizeType.AutoSize).Controls.Add(pair(T("Όψη", "Look"), look1))
-        head("Windows")
-        Dim menu1 = Theme.Tick(T("Εντολές στο δεξί κλικ (συμπίεση, αποσυμπίεση εδώ, αποσυμπίεση σε…)", "Commands in the right-click menu (compress, extract here, extract to…)"), Shell.MenuIsOn())
-        Dim open1 = Theme.Tick(T("Να ανοίγει τα zip, rar, 7z… με διπλό κλικ", "Open zip, rar, 7z… with a double click"), Shell.OpensFiles())
+        head(T("Δεξί κλικ στα αρχεία", "Right click on files"))
+        Dim menu1 = Theme.Tick(T("Εντολές του OmniArchiver στο δεξί κλικ", "OmniArchiver commands in the right-click menu"), Shell.MenuIsOn())
         AddHandler menu1.Click, Sub() Shell.SetMenu(menu1.Checked)
+        Row(SizeType.AutoSize).Controls.Add(menu1)
+        Dim label1 = Theme.Txt(T("Συμπιέζει αμέσως σε:", "Compresses at once to:"))
+        label1.Margin = New Padding(20, 2, 0, 4) : Row(SizeType.AutoSize).Controls.Add(label1)
+        Dim chips As New FlowLayoutPanel With {.AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .Margin = New Padding(20, 0, 0, 2), .MaximumSize = New Size(760, 0)}
+        Dim show1 As Action = Nothing
+        Dim changed = Sub()
+                          s.Save() : Shell.Quick = s.Quick
+                          If Shell.MenuIsOn() Then Shell.SetMenu(True)
+                          BeginInvoke(show1)
+                      End Sub
+        show1 = Sub()
+                    chips.SuspendLayout()
+                    For Each c In chips.Controls.Cast(Of Control)().ToList() : c.Dispose() : Next
+                    For Each q In s.Quick.ToList()
+                        Dim value = q
+                        chips.Controls.Add(New Btn(Shell.QuickName(q) & "   ×", "", Look.Plain, Sub()
+                                                                                                 s.Quick.Remove(value) : changed()
+                                                                                             End Sub) With {.Chosen = True, .Margin = New Padding(0, 0, 8, 6), .AccessibleName = T("Αφαίρεση ", "Remove ") & Shell.QuickName(q)})
+                    Next
+                    chips.Controls.Add(New Btn(T("Προσθήκη…", "Add…"), "plus", Look.Plain, Sub()
+                                                                                               Using d As New QuickDialog()
+                                                                                                   If d.ShowDialog(main) <> DialogResult.OK OrElse s.Quick.Contains(d.Quick) Then Return
+                                                                                                   s.Quick.Add(d.Quick) : changed()
+                                                                                               End Using
+                                                                                           End Sub) With {.Margin = New Padding(0, 0, 0, 6), .Enabled = s.Quick.Count < 8})
+                    chips.ResumeLayout()
+                End Sub
+        show1()
+        Row(SizeType.AutoSize).Controls.Add(chips)
+        If Shell.IsWindows11 Then
+            Dim full = Theme.Tick(T("Να φαίνονται με ένα δεξί κλικ, χωρίς το «Εμφάνιση περισσότερων επιλογών»", "Show them with one right click, without ""Show more options"""), Shell.FullMenu())
+            AddHandler full.Click, Sub()
+                                       Shell.SetFullMenu(full.Checked)
+                                       If Notice.Ask(main, T("Να ξανανοίξει η Εξερεύνηση των Windows;", "Restart Windows Explorer?"), T("Το μενού αλλάζει μετά από αυτό. Θα κλείσουν τα ανοιχτά παράθυρα φακέλων. Αλλιώς θα αλλάξει στην επόμενη σύνδεση.", "The menu changes after that. Open folder windows will close. Otherwise it changes at the next sign-in."), T("Ναι, τώρα", "Yes, now")) Then Shell.RestartExplorer()
+                                   End Sub
+            Row(SizeType.AutoSize).Controls.Add(full)
+            Dim hint = Theme.Txt(T("Φέρνει πίσω το παλιό, πλήρες μενού των Windows για όλα τα αρχεία, όχι μόνο για το OmniArchiver.", "Brings back Windows' old, full menu for all files, not only for OmniArchiver."), 9.0F, c:=Theme.Muted)
+            hint.Margin = New Padding(20, 0, 0, 2) : hint.MaximumSize = New Size(740, 0) : Row(SizeType.AutoSize).Controls.Add(hint)
+        End If
+        head(T("Διπλό κλικ", "Double click"))
+        Dim open1 = Theme.Tick(T("Να ανοίγει τα zip, rar, 7z, ace, arc, zpaq…", "Open zip, rar, 7z, ace, arc, zpaq…"), Shell.OpensFiles())
         Dim windows As New Btn(T("Επιλογή στα Windows…", "Choose in Windows…"), "", Look.Plain, Sub() Shell.Start("ms-settings:defaultapps?registeredAppUser=OmniArchiver")) With {.Visible = open1.Checked, .Margin = New Padding(20, 0, 0, 4)}
         AddHandler open1.Click, Sub()
                                     Shell.SetOpensFiles(open1.Checked) : windows.Visible = open1.Checked
                                 End Sub
-        Row(SizeType.AutoSize).Controls.Add(menu1) : Row(SizeType.AutoSize).Controls.Add(open1) : Row(SizeType.AutoSize).Controls.Add(windows)
-        Dim hint = Theme.Txt(T("Στα Windows 11 οι εντολές είναι στο «Εμφάνιση περισσότερων επιλογών» (ή Shift + δεξί κλικ).", "On Windows 11 the commands are under ""Show more options"" (or Shift + right click)."), 9.0F, c:=Theme.Muted)
-        hint.MaximumSize = New Size(700, 0) : Row(SizeType.AutoSize).Controls.Add(hint)
+        Row(SizeType.AutoSize).Controls.Add(open1) : Row(SizeType.AutoSize).Controls.Add(windows)
         head(T("Λειτουργία", "Behaviour"))
         Dim after = Theme.Tick(T("Άνοιγμα του φακέλου μετά την αποσυμπίεση", "Open the folder after extracting"), s.OpenFolder), slow = Theme.Tick(T("Να δουλεύει σιγά, για να μη βαραίνει ο υπολογιστής", "Work gently, so the computer stays quick"), s.LowPriority)
         Dim news = Theme.Tick(T("Έλεγχος για νέα έκδοση στην αρχή", "Look for a new version at the start"), s.CheckUpdates)
@@ -289,9 +327,9 @@ Public Class SettingsPage
                                             s.CheckUpdates = news.Checked : s.Save()
                                         End Sub
         Row(SizeType.AutoSize).Controls.Add(after) : Row(SizeType.AutoSize).Controls.Add(slow) : Row(SizeType.AutoSize).Controls.Add(news)
-        Dim about = Theme.Txt("OmniArchiver " & Updater.Current().ToString(3) & "  ·  7-Zip 26.07 (Igor Pavlov, GNU LGPL + unRAR)", 9.0F, c:=Theme.Muted)
+        Dim about = Theme.Txt("OmniArchiver " & Updater.Current().ToString(3) & "  ·  7-Zip, FreeArc, ZPAQ, PEA, PAQ", 9.0F, c:=Theme.Muted)
         about.Margin = New Padding(0, 6, 12, 0)
-        Dim foot = Line(about, New Btn(T("Έλεγχος για νέα έκδοση", "Check for a new version"), "", Look.Plain, Sub() main.CheckUpdate(True)))
+        Dim foot = Line(about, New Btn(T("Έλεγχος για νέα έκδοση", "Check for a new version"), "", Look.Plain, Sub() main.CheckUpdate(True)), New Btn(T("Άδειες", "Licences"), "", Look.Plain, Sub() Shell.Start(Path.Combine(AppContext.BaseDirectory, "tools", "THIRD-PARTY.txt"))))
         foot.Margin = New Padding(0, 18, 0, 0)
         Row(SizeType.AutoSize).Controls.Add(foot) : Row(SizeType.Percent, 100)
     End Sub

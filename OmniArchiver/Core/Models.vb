@@ -182,6 +182,47 @@ Friend Module ProcessControl
         Catch ex As Exception When TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is ComponentModel.Win32Exception
         End Try
     End Sub
+    <Runtime.InteropServices.StructLayout(Runtime.InteropServices.LayoutKind.Sequential)>
+    Private Structure IoCounters
+        Public ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes As ULong
+    End Structure
+    <Runtime.InteropServices.DllImport("kernel32.dll")>
+    Private Function GetProcessIoCounters(h As IntPtr, ByRef c As IoCounters) As Boolean
+    End Function
+    Public Function BytesRead(p As Diagnostics.Process) As Long
+        Dim c As New IoCounters()
+        Return If(Not p.HasExited AndAlso GetProcessIoCounters(p.Handle, c), CLng(c.ReadBytes), 0)
+    End Function
+
+    Private Delegate Function EnumProc(h As IntPtr, l As IntPtr) As Boolean
+    <Runtime.InteropServices.DllImport("user32.dll")>
+    Private Function EnumWindows(f As EnumProc, l As IntPtr) As Boolean
+    End Function
+    <Runtime.InteropServices.DllImport("user32.dll")>
+    Private Function IsWindowVisible(h As IntPtr) As Boolean
+    End Function
+    <Runtime.InteropServices.DllImport("user32.dll")>
+    Private Function GetWindowThreadProcessId(h As IntPtr, ByRef pid As Integer) As Integer
+    End Function
+    <Runtime.InteropServices.DllImport("user32.dll")>
+    Private Function GetClientRect(h As IntPtr, ByRef r As Rect) As Boolean
+    End Function
+    <Runtime.InteropServices.StructLayout(Runtime.InteropServices.LayoutKind.Sequential)>
+    Private Structure Rect
+        Public L, T, R, B As Integer
+    End Structure
+    ''' <summary>Does the program show a real window? (Delphi-like programs always have an empty one of no size.)</summary>
+    Public Function ShowsWindow(pid As Integer) As Boolean
+        Dim found = False
+        EnumWindows(Function(h, l)
+                        Dim owner = 0, r As New Rect()
+                        GetWindowThreadProcessId(h, owner)
+                        If owner = pid AndAlso IsWindowVisible(h) AndAlso GetClientRect(h, r) AndAlso r.R > 40 AndAlso r.B > 40 Then found = True
+                        Return Not found
+                    End Function, IntPtr.Zero)
+        Return found
+    End Function
+
     Public Sub Background(p As Diagnostics.Process)
         Try
             p.PriorityClass = Diagnostics.ProcessPriorityClass.Idle

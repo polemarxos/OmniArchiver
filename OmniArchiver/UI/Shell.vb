@@ -28,41 +28,101 @@ Public Module Shell
         SetKey(root & "\shell\" & id & "\command", "", Command(verb1))
     End Sub
 
+    Private Const Own As String = "OmniArchiver."
+    ''' <summary>"format:level" for every line that packs at once.</summary>
+    Public Property Quick As New List(Of String) From {"7z:4"}
+
     Public Function MenuIsOn() As Boolean
-        Using k = Registry.CurrentUser.OpenSubKey(Classes & "*\shell\OmniArchiver") : Return k IsNot Nothing : End Using
+        Using k = Registry.CurrentUser.OpenSubKey(Classes & "*\shell") : Return k IsNot Nothing AndAlso k.GetSubKeyNames().Any(Function(n) n.StartsWith("OmniArchiver", StringComparison.Ordinal)) : End Using
     End Function
     ''' <summary>The menu points to this copy of the program and not to one that was moved or removed.</summary>
     Public Function MenuIsMine() As Boolean
-        Using k = Registry.CurrentUser.OpenSubKey(Classes & "*\shell\OmniArchiver\shell\1zip\command")
+        Using k = Registry.CurrentUser.OpenSubKey(Classes & "*\shell\" & Own & "9ask\command")
             Return If(TryCast(k?.GetValue(""), String), "").Contains(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)
         End Using
     End Function
 
-    Public Sub SetMenu(on1 As Boolean)
-        For Each kind In {"*", "Directory"} : Registry.CurrentUser.DeleteSubKeyTree(Classes & kind & "\shell\OmniArchiver", False) : Next
-        For Each ext In MenuKinds()
-            For Each id In {"OmniArchiver.1here", "OmniArchiver.2to"} : Registry.CurrentUser.DeleteSubKeyTree(Classes & "SystemFileAssociations\" & ext & "\shell\" & id, False) : Next
-        Next
-        If on1 Then
-            For Each kind In {"*", "Directory"}
-                Dim top = Classes & kind & "\shell\OmniArchiver"
-                SetKey(top, "MUIVerb", T("OmniArchiver: συμπίεση", "OmniArchiver: compress"))
-                SetKey(top, "Icon", """" & Environment.ProcessPath & """,0")
-                SetKey(top, "SubCommands", "")
-                Verb(top, "1zip", T("Αμέσως σε ZIP", "Straight to ZIP"), "--zip")
-                Verb(top, "2pack", T("Με επιλογές…", "With options…"), "--add")
+    ''' <summary>"7z:4" → "7z (Ultra)".</summary>
+    Public Function QuickName(q As String) As String
+        Dim p = QuickParts(q), f = Formats.ById(p.Id)
+        If Not f.Levels OrElse p.Level = 2 Then Return f.Name
+        Return f.Name & " (" & If(p.Level = 4, "Ultra", PackPage.LevelNames()(p.Level).ToLower(Fmt.Culture)) & ")"
+    End Function
+    Public Function QuickParts(q As String) As (Id As String, Level As Integer)
+        Dim x = If(q, "").Split(":"c), n = 4
+        If x.Length < 2 OrElse Not Integer.TryParse(x(1), n) OrElse n < 0 OrElse n > 4 Then n = 4
+        Return (If(Formats.Creatable().Any(Function(f) f.Id = x(0)), x(0), "7z"), n)
+    End Function
+
+    Private Sub Forget(place As String)
+        Using k = Registry.CurrentUser.OpenSubKey(Classes & place & "\shell", True)
+            If k Is Nothing Then Return
+            For Each n In k.GetSubKeyNames()
+                If n.StartsWith("OmniArchiver", StringComparison.Ordinal) Then k.DeleteSubKeyTree(n, False)
             Next
+        End Using
+    End Sub
+
+    Public Sub SetMenu(on1 As Boolean)
+        For Each place In {"*", "Directory"} : Forget(place) : Next
+        For Each ext In MenuKinds() : Forget("SystemFileAssociations\" & ext) : Next
+        If on1 Then
             For Each ext In MenuKinds()
                 Dim at = Classes & "SystemFileAssociations\" & ext
-                Verb(at, "OmniArchiver.1here", T("Αποσυμπίεση εδώ", "Extract here"), "--extract", True)
-                Verb(at, "OmniArchiver.2to", T("Αποσυμπίεση σε…", "Extract to…"), "--extract-to", True)
+                Verb(at, Own & "1open", T("Άνοιγμα με το OmniArchiver", "Open with OmniArchiver"), "--open", True)
+                Verb(at, Own & "2here", T("Αποσυμπίεση εδώ", "Extract here"), "--extract", True)
+                Verb(at, Own & "3to", T("Αποσυμπίεση σε…", "Extract to…"), "--extract-to", True)
+            Next
+            For Each place In {"*", "Directory"}
+                For i = 0 To Math.Min(8, Quick.Count) - 1
+                    Dim p = QuickParts(Quick(i))
+                    Verb(Classes & place, Own & "5pack" & i, T("Συμπίεση σε ", "Compress to ") & QuickName(Quick(i)), "--pack " & p.Id & ":" & p.Level, True)
+                Next
+                Verb(Classes & place, Own & "9ask", T("Συμπίεση με επιλογές…", "Compress with options…"), "--add", True)
             Next
         End If
         SHChangeNotify(&H8000000, 0, IntPtr.Zero, IntPtr.Zero)
     End Sub
 
+    ' ------------------------------------------------ Windows 11: the whole menu with one right click
+
+    Private Const Modern As String = Classes & "CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
+    Public ReadOnly Property IsWindows11 As Boolean
+        Get
+            Return Environment.OSVersion.Version.Build >= 22000
+        End Get
+    End Property
+    Public Function FullMenu() As Boolean
+        Using k = Registry.CurrentUser.OpenSubKey(Modern & "\InprocServer32") : Return k IsNot Nothing : End Using
+    End Function
+    ''' <summary>Hides the short menu of Windows 11 for this user. Taken back only if it was set here.</summary>
+    Public Sub SetFullMenu(on1 As Boolean)
+        If on1 Then
+            If FullMenu() Then Return
+            SetKey(Modern & "\InprocServer32", "", "")
+            SetKey("Software\OmniArchiver", "FullMenu", "1")
+        Else
+            Registry.CurrentUser.DeleteSubKeyTree(Modern, False)
+            Using k = Registry.CurrentUser.OpenSubKey("Software\OmniArchiver", True) : k?.DeleteValue("FullMenu", False) : End Using
+        End If
+    End Sub
+    Public Function FullMenuIsOurs() As Boolean
+        Using k = Registry.CurrentUser.OpenSubKey("Software\OmniArchiver") : Return k?.GetValue("FullMenu") IsNot Nothing : End Using
+    End Function
+    Public Sub RestartExplorer()
+        Dim mine = Process.GetCurrentProcess().SessionId
+        For Each p In Process.GetProcessesByName("explorer")
+            Try
+                If p.SessionId = mine Then p.Kill() : p.WaitForExit(3000)
+            Catch ex As Exception When TypeOf ex Is System.ComponentModel.Win32Exception OrElse TypeOf ex Is InvalidOperationException
+            End Try
+        Next
+        Thread.Sleep(1500) ' Windows brings it back by itself; if not, it is started here
+        If Process.GetProcessesByName("explorer").Length = 0 Then Process.Start(New ProcessStartInfo("explorer.exe") With {.UseShellExecute = True})
+    End Sub
+
     Private Function MenuKinds() As IEnumerable(Of String)
-        Return Formats.Associated.Concat({".iso", ".cbz", ".cbr", ".cb7"})
+        Return Formats.Associated.Concat({".exe", ".msi", ".iso", ".img", ".vhd", ".vhdx", ".cbz", ".cbr", ".cb7", ".jar", ".apk"})
     End Function
 
     Public Function OpensFiles() As Boolean
@@ -102,7 +162,7 @@ Public Module Shell
                 End Using
             Next
             Registry.CurrentUser.DeleteSubKeyTree(Classes & ProgId, False)
-            Registry.CurrentUser.DeleteSubKeyTree("Software\OmniArchiver", False)
+            Registry.CurrentUser.DeleteSubKeyTree("Software\OmniArchiver\Capabilities", False)
             Using k = Registry.CurrentUser.OpenSubKey("Software\RegisteredApplications", True) : k?.DeleteValue("OmniArchiver", False) : End Using
         End If
         SHChangeNotify(&H8000000, 0, IntPtr.Zero, IntPtr.Zero)
@@ -129,7 +189,7 @@ Public Module Shell
     ''' Nothing = the files went to the first one and this copy can end.
     ''' </summary>
     Public Function Gather(verb As String, files As List(Of String)) As List(Of String)
-        Dim id = "OmniArchiver" & verb & "-" & Process.GetCurrentProcess().SessionId & "-" & Environment.UserName, first As Boolean
+        Dim id = "OmniArchiver" & verb.Replace(":"c, "-"c).Replace(" "c, "-"c) & "-" & Process.GetCurrentProcess().SessionId & "-" & Environment.UserName, first As Boolean
         Using m As New Mutex(True, "Local\" & id, first)
             If Not first Then
                 Try

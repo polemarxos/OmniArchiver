@@ -249,6 +249,28 @@ Public Class ConvertDialog
     End Sub
 End Class
 
+''' <summary>One more line for the right-click menu.</summary>
+Public Class QuickDialog
+    Inherits Dlg
+    Private ReadOnly _kinds As List(Of PackFormat) = Formats.Creatable()
+    Private ReadOnly _kind As ComboBox
+    Private ReadOnly _level As New Steps(PackPage.LevelNames(), 4) With {.Width = 380}
+    Public ReadOnly Property Quick As String
+        Get
+            Return _kinds(_kind.SelectedIndex).Id & ":" & _level.Value
+        End Get
+    End Property
+    Public Sub New()
+        MyBase.New(T("Νέα εντολή στο δεξί κλικ", "New command in the right-click menu"))
+        Say(T("Σε ποιο είδος να συμπιέζει αμέσως;", "Which format should it compress to at once?"))
+        _kind = Theme.Combo(_kinds.Select(Function(k) k.Name & "  –  " & k.About), 0, 380)
+        _kind.MaxDropDownItems = 20
+        Body.Controls.Add(_kind) : Body.Controls.Add(Theme.Txt(T("Συμπίεση", "Compression"))) : Body.Controls.Add(_level)
+        AddHandler _kind.SelectedIndexChanged, Sub() _level.Enabled = _kinds(_kind.SelectedIndex).Levels
+        Finish(T("Προσθήκη", "Add"))
+    End Sub
+End Class
+
 Public Class SplitDialog
     Inherits Dlg
     Private ReadOnly _size As ComboBox = Theme.Combo({"25 MB", "100 MB", "700 MB", "4 GB (FAT32)"}, 1, 200)

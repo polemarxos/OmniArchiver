@@ -31,14 +31,19 @@ Public Module Program
         If at >= 0 Then prefs = New Settings With {.Language = If(args.Contains("--en"), "en", "el"), .Looks = If(args.Contains("--dark"), "dark", "light"), .CheckUpdates = False}
         Lang.Greek = If(prefs.Language = "", Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName = "el", prefs.Language = "el")
         Seven.Exe = Path.Combine(AppContext.BaseDirectory, "tools", "7zip", "7z.exe")
+        Toolbox.Root = Path.Combine(AppContext.BaseDirectory, "tools")
         Formats.RarExe = FindRar()
+        Shell.Quick = prefs.Quick
         ProgressForm.LowPriority = prefs.LowPriority
 
         ' for the installer: menu and double click on or off
         If args.Contains("--unregister") Then
-            Shell.SetMenu(False) : Shell.SetOpensFiles(False) : Return 0
+            Shell.SetMenu(False) : Shell.SetOpensFiles(False)
+            If args.Contains("--all") AndAlso Shell.FullMenuIsOurs() Then Shell.SetFullMenu(False)
+            Return 0
         End If
-        If args.Contains("--register-menu") OrElse args.Contains("--register-files") Then
+        If args.Any(Function(a) a.StartsWith("--register-", StringComparison.Ordinal)) Then
+            If args.Contains("--register-full") Then Shell.SetFullMenu(True)
             If args.Contains("--register-menu") Then Shell.SetMenu(True)
             If args.Contains("--register-files") Then Shell.SetOpensFiles(True)
             Return 0
@@ -47,14 +52,15 @@ Public Module Program
         Looks(prefs)
         Dim verb = If(args.Length > 0 AndAlso args(0).StartsWith("--", StringComparison.Ordinal), args(0), "")
         Dim files = If(at >= 0, New List(Of String), args.Where(Function(a) Not a.StartsWith("--", StringComparison.Ordinal) AndAlso (File.Exists(a) OrElse Directory.Exists(a))).Select(Function(a) Path.GetFullPath(a)).ToList())
-        If files.Count = 1 AndAlso {"--zip", "--add", "--extract", "--extract-to"}.Contains(verb) Then
-            files = Shell.Gather(verb, files)
+        Dim quick = If(verb = "--pack" AndAlso args.Length > 1, args(1), "")
+        If files.Count = 1 AndAlso {"--pack", "--add", "--extract", "--extract-to"}.Contains(verb) Then
+            files = Shell.Gather(verb & quick, files)
             If files Is Nothing Then Return 0
         End If
         Try
             If files.Count > 0 Then
                 Select Case verb
-                    Case "--zip" : Jobs.QuickZip(files, prefs) : Return 0
+                    Case "--pack" : Jobs.QuickPack(files, quick) : Return 0
                     Case "--extract" : Jobs.Extract(Nothing, files, "", ExtractPlace.Smart, prefs) : Return 0
                     Case "--extract-to"
                         Using d As New ExtractDialog(files) With {.StartPosition = FormStartPosition.CenterScreen, .ShowInTaskbar = True}

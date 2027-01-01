@@ -44,13 +44,16 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 greek.InWindows=Μέσα στα Windows
 english.InWindows=In Windows
-greek.Menu=Εντολές στο δεξί κλικ (συμπίεση, αποσυμπίεση εδώ…)
-english.Menu=Commands in the right-click menu (compress, extract here…)
+greek.Menu=Εντολές στο δεξί κλικ (συμπίεση σε 7z Ultra, αποσυμπίεση εδώ, άνοιγμα…)
+english.Menu=Commands in the right-click menu (compress to 7z Ultra, extract here, open…)
+greek.Full=Windows 11: οι εντολές με ένα δεξί κλικ (φέρνει το παλιό, πλήρες μενού των Windows)
+english.Full=Windows 11: the commands with one right click (brings back Windows' old, full menu)
 greek.Open=Να ανοίγει τα zip, rar, 7z… με διπλό κλικ
 english.Open=Open zip, rar, 7z… with a double click
 
 [Tasks]
 Name: "menu"; Description: "{cm:Menu}"; GroupDescription: "{cm:InWindows}"
+Name: "full"; Description: "{cm:Full}"; GroupDescription: "{cm:InWindows}"; Flags: unchecked; Check: IsWindows11
 Name: "open"; Description: "{cm:Open}"; GroupDescription: "{cm:InWindows}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
@@ -70,12 +73,21 @@ Name: "{autodesktop}\OmniArchiver"; Filename: "{app}\OmniArchiver.exe"; Tasks: d
 Filename: "{app}\OmniArchiver.exe"; Parameters: "--unregister"; Flags: runhidden runasoriginaluser
 Filename: "{app}\OmniArchiver.exe"; Parameters: "--register-menu"; Flags: runhidden runasoriginaluser; Tasks: menu
 Filename: "{app}\OmniArchiver.exe"; Parameters: "--register-files"; Flags: runhidden runasoriginaluser; Tasks: open
+Filename: "{app}\OmniArchiver.exe"; Parameters: "--register-full"; Flags: runhidden runasoriginaluser; Tasks: full
 Filename: "{app}\OmniArchiver.exe"; Description: "{cm:LaunchProgram,OmniArchiver}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{app}\OmniArchiver.exe"; Parameters: "--unregister"; Flags: runhidden; RunOnceId: "unregister"
+Filename: "{app}\OmniArchiver.exe"; Parameters: "--unregister --all"; Flags: runhidden; RunOnceId: "unregister"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\update.new"
 Type: files; Name: "{app}\OmniArchiver.exe.old"
 Type: filesandordirs; Name: "{app}\tools"
+
+[Code]
+function IsWindows11: Boolean;
+var v: TWindowsVersion;
+begin
+  GetWindowsVersionEx(v);
+  Result := (v.Major > 10) or ((v.Major = 10) and (v.Build >= 22000));
+end;

@@ -14,6 +14,8 @@ Public Class Archive
     ''' <summary>Why it can't be changed, "" = it can.</summary>
     Public Property LockedWhy As String = ""
     Private _verified As Boolean
+    ''' <summary>Set for the kinds that 7-Zip doesn't know.</summary>
+    Private _other As Outsider
 
     Public ReadOnly Property Name As String
         Get
@@ -26,8 +28,15 @@ Public Class Archive
         If Not IO.File.Exists(file) Then Throw New UserException(T("Δεν υπάρχει πια: ", "It no longer exists: ") & file)
         Dim a As New Archive With {.SourcePath = file, .WorkPath = file, .Password = password}
         w.Stage = T("Άνοιγμα", "Opening") : w.FileName = Path.GetFileName(file) : w.Report(-1)
-        If Formats.IsBrotli(file) OrElse Formats.IsPackedTar(file) Then a.UnpackTar(w)
+        If Sealed.Knows(file) Then
+            a.UnpackSealed(w)
+        ElseIf Formats.IsBrotli(file) OrElse Formats.IsPackedTar(file) Then
+            a.UnpackTar(w)
+        Else
+            a._other = Outsider.ForFile(file)
+        End If
         a.Read(w)
+        If Sealed.Knows(file) Then a.Info.Type = Path.GetExtension(file).TrimStart("."c).ToUpperInvariant()
         a.LockedWhy = a.WhyLocked()
         Return a
     End Function
@@ -75,7 +84,52 @@ Public Class Archive
         WorkPath = inner
     End Sub
 
+    ''' <summary>PEA and PAQ: unpacked to a tar of their contents (or the tar that was inside), so everything else works the same.</summary>
+    Private Sub UnpackSealed(w As Work)
+        Dim dir = Temp.NewFolder(), into = Path.Combine(dir, "in")
+        w.Stage = T("Ανάγνωση", "Reading")
+        Dim go = Function(p As String) As Boolean
+                     Temp.Remove(into)
+                     Directory.CreateDirectory(into)
+                     Try
+                         Sealed.Unpack(w, SourcePath, p, into)
+                         Return True
+                     Catch ex As WrongPasswordException
+                         Return False
+                     End Try
+                 End Function
+        If Not Sealed.IsLocked(SourcePath) Then
+            go("")
+        ElseIf Password = "" OrElse Not go(Password) Then
+            WithPasswords(w, go)
+        End If
+        Dim inside = Directory.GetFileSystemEntries(into)
+        If inside.Length = 1 AndAlso inside(0).EndsWith(".tar", StringComparison.OrdinalIgnoreCase) AndAlso File.Exists(inside(0)) Then
+            WorkPath = Path.Combine(dir, "~.tar")
+            File.Move(inside(0), WorkPath)
+        Else
+            WorkPath = Path.Combine(dir, "~.tar")
+            Check(Seven.WithList(inside, Function(f) Seven.Run(w, {"a", "-ttar", "-i@" & f, "--", WorkPath})))
+        End If
+        Temp.Remove(into)
+    End Sub
+
     Private Sub Read(w As Work)
+        If _other IsNot Nothing Then
+            Dim got As ArcInfo = Nothing
+            Dim go = Function(p As String) As Boolean
+                         Try
+                             got = _other.List(w, SourcePath, p)
+                             Return True
+                         Catch ex As WrongPasswordException
+                             Return False
+                         End Try
+                     End Function
+            If Not go(Password) Then HiddenNames = True : WithPasswords(w, go) : _verified = True
+            Info = got
+            Info.PhysicalSize = Packer.Pieces(SourcePath).Sum(Function(f) New FileInfo(f).Length)
+            Return
+        End If
         Dim r As ToolRun = Nothing
         Dim found = Seven.List(w, WorkPath, Password, r)
         If r.BadPassword Then
@@ -117,6 +171,7 @@ Public Class Archive
         ' in a solid archive the first one is the quickest to reach
         Dim probe = If(Info.Solid, If(locked.FirstOrDefault(Function(i) i.Size > 0), locked(0)), locked.Where(Function(i) i.Size > 0).DefaultIfEmpty(locked(0)).MinBy(Function(i) i.Size))
         Dim fits = Function(p As String) As Boolean
+                       If _other IsNot Nothing Then Return _other.Fits(New Quiet(w).Inner, SourcePath, p, probe, Info)
                        Dim r = Seven.WithList({probe.Path}, Function(f) Seven.Run(New Quiet(w).Inner, {"t", "-i@" & f, "--", WorkPath}, p))
                        Return Not r.BadPassword
                    End Function
@@ -175,13 +230,51 @@ Public Class Archive
         Make(target)
         NeedSpace(target, Info.TotalSize)
         Try
-            Finish(w, Seven.Run(w, ExtractArgs(target, policy).Concat({"--", WorkPath}), Password))
+            If _other Is Nothing Then
+                Finish(w, Seven.Run(w, ExtractArgs(target, policy).Concat({"--", WorkPath}), Password))
+            Else
+                Dim stage = Path.Combine(target, "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8))
+                Try
+                    Outside(Sub() _other.Extract(w, SourcePath, Password, stage, Nothing, Info))
+                Finally
+                    ' also after damage: the good files are kept
+                    If Directory.Exists(stage) AndAlso Not w.Token.IsCancellationRequested Then
+                        CarryMark(stage)
+                        For Each e In New DirectoryInfo(stage).GetFileSystemInfos() : Merge(e, Path.Combine(target, e.Name), policy) : Next
+                    End If
+                    Temp.Remove(stage)
+                End Try
+            End If
         Catch ex As OperationCanceledException When made
             Temp.Remove(target)
             Throw
         End Try
         Return If(File.Exists(show) OrElse Directory.Exists(show), show, target)
     End Function
+
+    Private Shared Sub Outside(job As Action)
+        Try
+            job()
+        Catch ex As WrongPasswordException
+            Throw New UserException(T("Λάθος κωδικός.", "Wrong password."))
+        End Try
+    End Sub
+
+    ''' <summary>7-Zip passes on the mark "came from the internet" by itself; for the other kinds it is done here.</summary>
+    Private Sub CarryMark(folder As String)
+        If Not OperatingSystem.IsWindows() Then Return
+        Try
+            Dim mark = File.ReadAllText(SourcePath & ":Zone.Identifier")
+            For Each f In Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories) : File.WriteAllText(f & ":Zone.Identifier", mark) : Next
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is NotSupportedException
+            ' no mark, or a drive without such marks
+        End Try
+    End Sub
+
+    Friend Shared Sub Damaged(bad As List(Of String))
+        If bad.Count = 0 Then Return
+        Throw New UserException(T("Το αρχείο είναι χαλασμένο. Δοκίμασε να το ξανακατεβάσεις.", "The archive is damaged. Try to download it again.") & vbCrLf & T("Χαλασμένα: ", "Damaged: ") & String.Join(", ", bad.Take(4)) & If(bad.Count > 4, "…", ""))
+    End Sub
 
     Private Shared Function ExtractArgs(dest As String, policy As Overwrite) As String()
         Dim list = New List(Of String) From {"x", If(policy = Overwrite.Skip, "-aos", If(policy = Overwrite.KeepBoth, "-aou", "-aoa")), "-snl-", "-o" & dest}
@@ -246,7 +339,12 @@ Public Class Archive
         policy = Decide(w, policy, want.Where(Function(i) Not i.IsDir).Select(Function(i) Path.Combine(dest, Native(i.Path.Substring(skip)))))
         Dim stage = Path.Combine(dest, "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8)), result As New List(Of String)
         Try
-            Finish(w, Seven.WithList(items, Function(f) Seven.Run(w, ExtractArgs(stage, Overwrite.Replace).Concat({"-i@" & f, "--", WorkPath}), Password)))
+            If _other Is Nothing Then
+                Finish(w, Seven.WithList(items, Function(f) Seven.Run(w, ExtractArgs(stage, Overwrite.Replace).Concat({"-i@" & f, "--", WorkPath}), Password)))
+            Else
+                Outside(Sub() _other.Extract(w, SourcePath, Password, stage, items, Info))
+                CarryMark(stage)
+            End If
             Dim from = stage
             For i = 1 To If(folder = "", 0, folder.Split("\"c).Length)
                 from = Directory.GetDirectories(from).First() ' only this one was unpacked, maybe under a name Windows accepts
@@ -283,6 +381,7 @@ Public Class Archive
     Public Sub Test(w As Work)
         EnsurePassword(w)
         w.Stage = T("Έλεγχος", "Testing")
+        If _other IsNot Nothing Then Outside(Sub() _other.Test(w, SourcePath, Password, Info)) : Return
         Finish(w, Seven.Run(w, {"t", "--", WorkPath}, Password))
     End Sub
 
@@ -359,6 +458,11 @@ Friend Module Mirror
     Private Function CreateHardLinkW(newName As String, oldName As String, reserved As IntPtr) As Boolean
     End Function
 
+    Public Sub One(source As String, target As String)
+        If OperatingSystem.IsWindows() AndAlso CreateHardLinkW(target, source, IntPtr.Zero) Then Return
+        File.Copy(source, target, True)
+    End Sub
+
     Public Sub Copy(w As Work, sources As IEnumerable(Of String), into As String)
         For Each s In sources
             Dim target = Path.Combine(into, Path.GetFileName(s.TrimEnd("\"c, "/"c)))
@@ -367,8 +471,7 @@ Friend Module Mirror
                 Copy(w, Directory.EnumerateFileSystemEntries(s), target)
             Else
                 w.Breathe()
-                If OperatingSystem.IsWindows() AndAlso CreateHardLinkW(target, s, IntPtr.Zero) Then Continue For
-                File.Copy(s, target, True)
+                One(s, target)
             End If
         Next
     End Sub

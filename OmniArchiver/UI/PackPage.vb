@@ -24,7 +24,7 @@ Public Class PackPage
     Private _id As String = "zip", _keyFile As String = "", _custom As Long, _typed As Boolean, _busy As Boolean
 
     Public Shared Function LevelNames() As String()
-        Return {T("Χωρίς συμπίεση", "No compression"), T("Γρήγορη", "Fast"), T("Κανονική", "Normal"), T("Μεγάλη", "High"), T("Μέγιστη, πιο αργή", "Highest, slower")}
+        Return {T("Χωρίς συμπίεση", "No compression"), T("Γρήγορη", "Fast"), T("Κανονική", "Normal"), T("Μεγάλη", "High"), T("Μέγιστη (Ultra), πιο αργή", "Highest (Ultra), slower")}
     End Function
 
     ''' <summary>"50 MB", "1,5 gb", "700" (MB). 0 = not understood.</summary>
@@ -212,7 +212,7 @@ Public Class PackPage
         End If
         Dim f = Pick.Files(Main, T("Αρχείο-κλειδί: χωρίς αυτό δεν θα ανοίγει", "Key file: nothing opens without it"), many:=False)
         If f.Length = 0 Then Return
-        _keyFile = f(0) : _key.Text = T("Κλειδί: ", "Key: ") & Path.GetFileName(f(0)) & "  ✕" : Fresh()
+        _keyFile = f(0) : _key.Text = T("Κλειδί: ", "Key: ") & Path.GetFileName(f(0)) & "  ×" : Fresh()
     End Sub
     Private Sub OwnSize(sender As Object, e As EventArgs)
         If _split.SelectedIndex <> 5 Then Return

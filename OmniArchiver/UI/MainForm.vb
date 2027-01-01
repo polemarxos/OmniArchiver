@@ -170,7 +170,9 @@ Public Class MainForm
             BeginInvoke(Async Sub() Await SelfTest.Run(Me, TestFolder)) : Return
         End If
         If _start.Files.Count > 0 Then BeginInvoke(Sub()
-                                                       If _start.Verb = "--add" OrElse _start.Files.Any(Function(f) Directory.Exists(f)) OrElse (_start.Files.Count > 1 AndAlso Not _start.Files.All(AddressOf Formats.IsArchive)) Then
+                                                       If _start.Verb = "--open" Then
+                                                           OpenArchive(_start.Files(0))
+                                                       ElseIf _start.Verb = "--add" OrElse _start.Files.Any(Function(f) Directory.Exists(f)) OrElse (_start.Files.Count > 1 AndAlso Not _start.Files.All(AddressOf Formats.IsArchive)) Then
                                                            PackFiles(_start.Files)
                                                        Else
                                                            TakeOut(_start.Files.ToArray())
@@ -224,12 +226,13 @@ Public Module Jobs
         If owner IsNot Nothing Then owner.Extracted(shown, count) Else If prefs.OpenFolder AndAlso folder <> "" Then Shell.Reveal(shown)
     End Sub
 
-    ''' <summary>"Straight to ZIP": no questions, the archive appears next to the files.</summary>
-    Public Sub QuickZip(files As List(Of String), prefs As Settings)
+    ''' <summary>"Compress to …": no questions, the archive appears next to the files.</summary>
+    Public Sub QuickPack(files As List(Of String), quick As String)
         Dim first = files(0).TrimEnd("\"c), dir = Path.GetDirectoryName(first)
         If dir Is Nothing Then Notice.Show(Nothing, T("Όχι ολόκληρος δίσκος", "Not a whole drive"), T("Διάλεξε φακέλους μέσα από τον δίσκο.", "Choose folders inside the drive.")) : Return
         Dim name = If(files.Count = 1, If(Directory.Exists(first), Path.GetFileName(first), Path.GetFileNameWithoutExtension(first)), Path.GetFileName(dir))
         If name = "" Then name = T("Αρχεία", "Files")
-        ProgressForm.Run(Nothing, T("Συμπίεση", "Compressing"), Sub(w) Packer.Create(w, New PackRequest With {.Sources = files, .FormatId = "zip", .Level = 2, .Target = Formats.Free(dir, name, ".zip")}), True)
+        Dim p = Shell.QuickParts(quick)
+        ProgressForm.Run(Nothing, T("Συμπίεση", "Compressing"), Sub(w) Packer.Create(w, New PackRequest With {.Sources = files, .FormatId = p.Id, .Level = p.Level, .Target = Formats.Free(dir, name, Formats.ById(p.Id).Ext)}), True)
     End Sub
 End Module

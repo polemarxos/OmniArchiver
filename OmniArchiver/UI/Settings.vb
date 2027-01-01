@@ -7,11 +7,13 @@ Public Class Settings
     Public Property Language As String = ""
     ''' <summary>"" = like Windows, "light", "dark".</summary>
     Public Property Looks As String = ""
-    Public Property FormatId As String = "zip"
-    Public Property Level As Integer = 2
+    Public Property FormatId As String = "7z"
+    Public Property Level As Integer = 4
     Public Property OpenFolder As Boolean = True
     Public Property LowPriority As Boolean
     Public Property CheckUpdates As Boolean = True
+    ''' <summary>What the right-click menu packs to without questions: "format:level".</summary>
+    Public Property Quick As New List(Of String) From {"7z:4"}
     Public Property Recent As New List(Of String)
     Public Property Width As Integer
     Public Property Height As Integer

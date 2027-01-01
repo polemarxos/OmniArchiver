@@ -30,14 +30,28 @@ Public Module Seven
     End Function
 
     Public Function Launch(w As Work, program As String, args As IEnumerable(Of String), dir As String,
-                           Optional input As Action(Of Stream) = Nothing, Optional output As Action(Of Stream) = Nothing) As ToolRun
-        If Not File.Exists(program) Then Throw New UserException(T("Λείπει το 7-Zip από τον φάκελο tools. Κάνε ξανά εγκατάσταση.", "7-Zip is missing from the tools folder. Please install again."))
+                           Optional input As Action(Of Stream) = Nothing, Optional output As Action(Of Stream) = Nothing,
+                           Optional reads As Long = 0, Optional windowIsError As Boolean = False) As ToolRun
+        If Not File.Exists(program) Then Throw New UserException(T("Λείπει από τον φάκελο tools το πρόγραμμα ", "This program is missing from the tools folder: ") & Path.GetFileName(program) & T(". Κάνε ξανά εγκατάσταση.", ". Please install again."))
         Dim psi As New ProcessStartInfo(program) With {.UseShellExecute = False, .CreateNoWindow = True, .WorkingDirectory = If(dir = "", Path.GetTempPath(), dir),
             .RedirectStandardInput = True, .RedirectStandardOutput = True, .RedirectStandardError = True, .StandardOutputEncoding = Utf8, .StandardErrorEncoding = Utf8}
         For Each a In args : psi.ArgumentList.Add(a) : Next
         w.Breathe()
         Using p = Process.Start(psi)
             w.Add(p)
+            Dim failed = False
+            ' "reads" = how much the program will read in all; "windowIsError" = it only opens a window to complain
+            Dim watch = If(Not OperatingSystem.IsWindows() OrElse (reads <= 0 AndAlso Not windowIsError), Nothing,
+                           New Threading.Timer(Sub()
+                                                   Try
+                                                       If reads > 0 Then
+                                                           Dim done = ProcessControl.BytesRead(p)
+                                                           If done > 0 Then w.Report(Math.Min(99, done * 100.0 / reads))
+                                                       End If
+                                                       If windowIsError AndAlso ProcessControl.ShowsWindow(p.Id) Then failed = True : p.Kill(True)
+                                                   Catch ex As Exception When TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is ComponentModel.Win32Exception
+                                                   End Try
+                                               End Sub, Nothing, 60, 60))
             Try
                 Using w.Token.Register(Sub()
                                            Try
@@ -57,7 +71,7 @@ Public Module Seven
                     If output Is Nothing Then text = ReadOutput(p.StandardOutput, w, input Is Nothing) Else output(p.StandardOutput.BaseStream)
                     p.WaitForExit()
                     w.Token.ThrowIfCancellationRequested()
-                    Dim r As New ToolRun With {.Code = p.ExitCode, .Output = text & vbLf & err.Result}
+                    Dim r As New ToolRun With {.Code = If(failed, -1, p.ExitCode), .Output = text & vbLf & err.Result}
                     Try
                         feeding.GetAwaiter().GetResult()
                     Catch ex As IOException When r.Code <> 0
@@ -68,6 +82,7 @@ Public Module Seven
             Catch ex As Exception When w.Token.IsCancellationRequested
                 Throw New OperationCanceledException()
             Finally
+                watch?.Dispose()
                 Try
                     If Not p.HasExited Then p.Kill(True)
                 Catch ex As InvalidOperationException

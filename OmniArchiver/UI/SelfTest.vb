@@ -72,6 +72,11 @@ Public Module SelfTest
             check("duplicates", twins.Count = 1)
             pose("11-hash", New HashDialog(zip, sums))
             pose("12-duplicates", New DuplicatesForm(twins))
+            pose("14-quick", New QuickDialog())
+            For Each id In {"zpaq", "arc", "pea", "lpaq8"}
+                Dim kind = id, made = ""
+                check(id, ProgressForm.Run(f, "", Sub(w) made = Packer.Create(w, New PackRequest With {.Sources = New List(Of String) From {Path.Combine(trip, T("Πρόγραμμα.txt", "Plan.txt"))}, .FormatId = kind, .Level = 1, .Target = trip & Formats.ById(kind).Ext, .Test = True})(0)) AndAlso f.OpenArchive(made))
+            Next
             pose("13-extract", New ExtractDialog({zip, locked}))
             Trash.Send({trip & ".exe"})
             check("recycle bin", Not File.Exists(trip & ".exe"))

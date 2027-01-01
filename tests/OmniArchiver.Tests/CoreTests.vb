@@ -12,6 +12,7 @@ Public Class CoreTests
     Public Sub New()
         Lang.Greek = False
         Seven.Exe = Environment.GetEnvironmentVariable("SEVEN_EXE")
+        Toolbox.Root = If(Environment.GetEnvironmentVariable("TOOLS_ROOT"), "")
         Put("docs/Συνταγές/βασιλόπιτα.txt", "flour")
         Put("docs/readme.txt", "outer readme")
         Put("docs/sub/readme.txt", "inner readme")
@@ -304,5 +305,94 @@ Public Class CoreTests
         Assert.Empty(Directory.GetFiles(_dir, "escaped.txt", SearchOption.TopDirectoryOnly))
         Assert.Empty(Directory.GetFiles(P("deep"), "escaped.txt", SearchOption.TopDirectoryOnly))
         Assert.True(File.Exists(P("deep/in/here/ok.txt")))
+    End Sub
+
+    ' ---------------------------------------------------- the kinds that 7-Zip doesn't know (the programs run only on Windows)
+
+    Private Shared Function Sample(name As String) As String
+        Return Path.Combine(AppContext.BaseDirectory, "samples", name)
+    End Function
+
+    <Theory, InlineData("lpaq8", 2), InlineData("zpaq", 0), InlineData("zpaq", 4), InlineData("arc", 0), InlineData("arc", 2), InlineData("arc", 4), InlineData("pea", 2), InlineData("lpaq8", 0), InlineData("paq8o", 0)>
+    Public Sub Outside_formats_give_the_same_files_back(id As String, level As Integer)
+        If Not Toolbox.Has(id) Then Return
+        If id = "paq8o" Then File.WriteAllText(P("docs/numbers.csv"), "1;7")
+        Dim made = Pack(id, Sub(q) q.Level = level, "έξοδος Ωμέγα 日本"), w As New Work(), a = Archive.Open(w, made)
+        Assert.Equal(5, a.Info.FileCount)
+        Assert.NotEqual("", a.LockedWhy)
+        a.Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask)
+        Assert.Equal(Tree(P("docs")), Tree(P("x/docs")))
+        Assert.Equal("one", File.ReadAllText(P("x/single.txt")))
+        a.Test(w)
+        a.ExtractItems(w, {"docs\Συνταγές", "docs\readme.txt"}, "docs", P("y"), Overwrite.Ask)
+        Assert.Equal("readme.txt|Συνταγές|Συνταγές/βασιλόπιτα.txt", Text.RegularExpressions.Regex.Replace(Tree(P("y")), ":\w+", ""))
+        Assert.Empty(Directory.GetDirectories(_dir, "~omni*", SearchOption.AllDirectories))
+    End Sub
+
+    <Theory, InlineData("zpaq", True), InlineData("arc", True), InlineData("arc", False), InlineData("pea", True)>
+    Public Sub Outside_passwords(id As String, hide As Boolean)
+        If Not Toolbox.Has(id) Then Return
+        Dim made = Pack(id, Sub(q)
+                                q.Password = "s3cret pass" : q.HideNames = hide
+                            End Sub)
+        Dim tries As New Queue(Of String)({"wrong", "s3cret pass"}), flags As New List(Of Boolean)
+        Dim w As New Work() With {.AskPassword = Function(n, wrong)
+                                                     flags.Add(wrong)
+                                                     Return tries.Dequeue()
+                                                 End Function}
+        Dim a = Archive.Open(w, made)
+        a.Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask)
+        Assert.Equal({False, True}, flags)
+        Assert.Equal(Tree(P("docs")), Tree(P("x/docs")))
+    End Sub
+
+    <Theory, InlineData("zpaq"), InlineData("arc"), InlineData("pea")>
+    Public Sub Outside_damage_is_reported(id As String)
+        If Not Toolbox.Has(id) Then Return
+        Dim made = Pack(id), b = File.ReadAllBytes(made)
+        For i = b.Length \ 2 To b.Length \ 2 + 30 : b(i) = CByte(b(i) Xor 255) : Next
+        File.WriteAllBytes(made, b)
+        Assert.Throws(Of UserException)(Sub() Archive.Open(New Work(), made).Extract(New Work(), P("x"), ExtractPlace.Here, Overwrite.Ask))
+        Put("fake." & id, "this is not an archive at all")
+        Assert.ThrowsAny(Of Exception)(Sub() Archive.Open(New Work(), P("fake." & id)))
+    End Sub
+
+    <Fact>
+    Public Sub Outside_archive_inside_the_folder_it_packs()
+        For Each id In {"zpaq", "arc", "pea"}
+            If Not Toolbox.Has(id) Then Continue For
+            Dim q As New PackRequest With {.FormatId = id, .Sources = New List(Of String) From {P("docs")}, .Target = P("docs/in." & id), .Test = True}
+            Assert.DoesNotContain(Archive.Open(New Work(), Packer.Create(New Work(), q)(0)).Info.Items, Function(i) i.Path.Contains("~omni"))
+            File.Delete(P("docs/in." & id))
+        Next
+    End Sub
+
+    ' made with random data in every ACE method: lz77, delta, exe, sound (4 kinds), picture; the CRC inside comes from another program
+    <Theory, InlineData("a.ace"), InlineData("b.ace"), InlineData("c.ace"), InlineData("vol.ace"), InlineData("vol.c01")>
+    Public Sub Ace(name As String)
+        Dim w As New Work(), a = Archive.Open(w, Sample(name))
+        Assert.Equal("ACE", a.Info.Type) : Assert.Equal(1, a.Info.FileCount)
+        a.Test(w)
+        a.Extract(w, P("x"), ExtractPlace.Here, Overwrite.Ask)
+        Assert.Equal(a.Info.TotalSize, New FileInfo(Directory.GetFiles(P("x"), "*", SearchOption.AllDirectories).Single()).Length)
+        Assert.Empty(w.Warnings)
+    End Sub
+
+    <Fact>
+    Public Sub Ace_password_and_damage()
+        Dim w As New Work() With {.KnownPasswords = Function() {"nope", "ab c1"}}
+        Archive.Open(w, Sample("locked.ace")).Test(w)
+        Assert.Throws(Of UserException)(Sub() Archive.Open(New Work(), Sample("locked.ace")).Test(New Work()))
+        Dim b = File.ReadAllBytes(Sample("a.ace"))
+        b(b.Length \ 2) = CByte(b(b.Length \ 2) Xor 64)
+        File.WriteAllBytes(P("bad.ace"), b)
+        Assert.Throws(Of UserException)(Sub() Archive.Open(New Work(), P("bad.ace")).Extract(New Work(), P("x"), ExtractPlace.Here, Overwrite.Ask))
+        Assert.Empty(Directory.GetFiles(P("x"), "*", SearchOption.AllDirectories))
+        ' an archive glued behind a program, as in a self-extracting exe
+        File.WriteAllBytes(P("sfx.exe"), Enumerable.Repeat(CByte(77), 5000).Concat(File.ReadAllBytes(Sample("b.ace"))).ToArray())
+        Assert.Equal("ACE", Archive.Open(New Work(), P("sfx.exe")).Info.Type)
+        For Each bad In {"..\..\evil.txt", "C:\evil.txt", "\\x\evil", "a\..\evil.txt"}
+            Assert.DoesNotContain("..", AceFile.Safe(bad)) : Assert.DoesNotContain(":", AceFile.Safe(bad)) : Assert.False(AceFile.Safe(bad).StartsWith("\"))
+        Next
     End Sub
 End Class

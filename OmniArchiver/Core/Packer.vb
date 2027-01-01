@@ -34,8 +34,8 @@ Public Module Packer
         For Each s In q.Sources
             If Not File.Exists(s) AndAlso Not Directory.Exists(s) Then Throw New UserException(T("Δεν υπάρχει πια: ", "It no longer exists: ") & s)
         Next
-        If q.Password.Any(Function(c) AscW(c) > 126) AndAlso (q.FormatId = "zip" OrElse q.FormatId = "rar") Then
-            Throw New UserException(T("Για ZIP και RAR βάλε κωδικό με λατινικά γράμματα, αριθμούς και σύμβολα.", "For ZIP and RAR use a password with Latin letters, digits and symbols."))
+        If q.Password.Any(Function(c) AscW(c) > 126) AndAlso Not {"7z", "sfx"}.Contains(q.FormatId) Then
+            Throw New UserException(T("Για αυτό το είδος βάλε κωδικό με λατινικά γράμματα, αριθμούς και σύμβολα.", "For this format use a password with Latin letters, digits and symbols."))
         End If
         Dim f = Formats.ById(q.FormatId)
         If q.Separate Then
@@ -63,6 +63,8 @@ Public Module Packer
     Private Function One(w As Work, q As PackRequest, f As PackFormat, sources As IReadOnlyList(Of String), target As String) As List(Of String)
         NoTwins(sources)
         Dim folder = Path.GetDirectoryName(target), mark = "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8), stage = Path.Combine(folder, mark)
+        ' these can't leave a folder out, so when the archive goes inside a folder it packs, it is made elsewhere first
+        If Outsiders.Contains(q.FormatId) AndAlso sources.Any(Function(s) Archive.IsUnder(Path.GetFullPath(folder), Path.GetFullPath(s).TrimEnd("\"c, "/"c))) Then stage = Path.Combine(Temp.Root, mark)
         Archive.Make(folder)
         Try
             Archive.Make(stage)
@@ -108,8 +110,10 @@ Public Module Packer
     Private Sub TestNew(w As Work, file As String, password As String)
         Dim quiet As New Work() With {.LowPriority = w.LowPriority}
         w.Stage = T("Έλεγχος του νέου αρχείου", "Testing the new archive")
-        If Formats.IsPackedTar(file) Then
-            Archive.Open(w, file).Test(w)
+        If Formats.IsPackedTar(file) OrElse Sealed.Knows(file) OrElse {".arc", ".zpaq"}.Contains(Path.GetExtension(file).ToLowerInvariant()) Then
+            Dim a = Archive.Open(w, file, password)
+            a.Test(w)
+            If a.WorkPath <> a.SourcePath Then Temp.Remove(Path.GetDirectoryName(a.WorkPath))
         Else
             Dim r = Seven.Run(w, {"t", "--", file}, password)
             If r.Code <> 0 Then Throw New UserException(T("Το νέο αρχείο δεν πέρασε τον έλεγχο: ", "The new archive failed the test: ") & Seven.Explain(r))
@@ -145,6 +149,7 @@ Public Module Packer
             If r.Code = 10 Then r.Code = 1
             Return r
         End If
+        If Outsiders.Contains(q.FormatId) Then Return MakeOutside(w, q, sources, list, target)
         If Not f.Id.StartsWith("tar.", StringComparison.Ordinal) Then
             Return Seven.Run(w, {"a"}.Concat(Switches(q)).Concat({"-ssw", "-xr!" & mark, "-i@" & list, "--", target}), q.Password)
         End If
@@ -168,6 +173,59 @@ Public Module Packer
         End Select
         w.Token.ThrowIfCancellationRequested()
         Return If(second IsNot Nothing AndAlso second.Code > first.Code, second, first)
+    End Function
+
+    Private ReadOnly Outsiders As String() = {"arc", "zpaq", "pea", "lpaq8", "paq8o"}
+
+    Private Function MakeOutside(w As Work, q As PackRequest, sources As IReadOnlyList(Of String), list As String, target As String) As ToolRun
+        If q.Password.Contains(""""c) Then Throw New UserException(T("Ο κωδικός δεν μπορεί να έχει διπλά εισαγωγικά ("").", "The password can't contain double quotes ("")."))
+        Dim total = sources.Sum(Function(s) SizeOf1(s)), tar = ""
+        ' PAQ packs one file, and PEA keeps only names of the computer's own alphabet: a tar around them keeps everything
+        If q.FormatId.Contains("paq8", StringComparison.Ordinal) OrElse (q.FormatId = "pea" AndAlso Not AllAscii(sources)) Then
+            tar = Path.Combine(Temp.NewFolder(), "files.tar")
+            Dim r = Seven.Run(w, {"a", "-ttar", "-ssw", "-i@" & list, "--", tar})
+            If r.Code > 1 Then Return r
+            total = New FileInfo(tar).Length
+        End If
+        Dim home As (Dir As String, Names As List(Of String), Made As Boolean) = ("", Nothing, False)
+        Try
+            Select Case q.FormatId
+                Case "arc", "zpaq"
+                    home = Toolbox.Together(w, sources)
+                    If q.FormatId = "zpaq" Then
+                        Return Seven.Launch(w, Toolbox.Tool("zpaq"), {"a", target}.Concat(home.Names).Concat({"-method", {"0", "1", "2", "4", "5"}(q.Level)}).Concat(If(q.Password = "", {}, {"-key", q.Password})), home.Dir, reads:=total)
+                    End If
+                    File.WriteAllLines(list, home.Names, New Text.UTF8Encoding(False))
+                    Dim a As New List(Of String) From {"a", "-cfg-", "-sctUTF-8", "-sclUTF-8", "-m" & {0, 1, 4, 5, 9}(q.Level)}
+                    If q.Password <> "" Then a.Add(If(q.HideNames, "-hp", "-p") & q.Password)
+                    Return Seven.Launch(w, Toolbox.Tool("arc"), a.Concat({"--", target, "@" & list}), home.Dir, reads:=total)
+                Case "pea"
+                    Dim a As New List(Of String) From {"PEA", target.Substring(0, target.Length - 4), "0", "PCOMPRESS" & {0, 1, 2, 3, 3}(q.Level), "CRC32", "CRC32", If(q.Password = "", "NOALGO", "TRIATS"), "HIDDEN"}
+                    If q.Password <> "" Then a.AddRange({q.Password, "NOKEYFILE"})
+                    a.Add("FROMCL")
+                    Return Seven.Launch(w, Toolbox.Tool("pea"), a.Concat(If(tar <> "", {tar}, sources)), "", reads:=total, windowIsError:=True)
+                Case "lpaq8"
+                    Return Plain(w, "lpaq8", {{"1", "3", "6", "7", "8"}(q.Level), "files.tar", "out.lpaq8"}, tar, target, total)
+                Case Else ' paq8o adds its own ending
+                    Return Plain(w, "paq8o", {"-" & {"1", "3", "5", "6", "7"}(q.Level), "out", "files.tar"}, tar, target, total)
+            End Select
+        Finally
+            If home.Made Then Temp.Remove(home.Dir)
+            If tar <> "" Then Temp.Remove(Path.GetDirectoryName(tar))
+        End Try
+    End Function
+
+    ''' <summary>The PAQ programs know only the computer's own alphabet: plain names here, the real one afterwards.</summary>
+    Private Function Plain(w As Work, tool As String, args As String(), tar As String, target As String, total As Long) As ToolRun
+        Dim dir = Path.GetDirectoryName(tar), made = Path.Combine(dir, "out." & tool)
+        Dim r = Seven.Launch(w, Toolbox.Tool(tool), args, dir, reads:=total)
+        If r.Code = 0 AndAlso File.Exists(made) Then File.Move(made, target)
+        Return r
+    End Function
+
+    Private Function AllAscii(sources As IEnumerable(Of String)) As Boolean
+        Return sources.All(Function(s) Path.GetFileName(s.TrimEnd("\"c)).All(Function(c) AscW(c) < 127) AndAlso
+            (File.Exists(s) OrElse Directory.EnumerateFileSystemEntries(s, "*", SearchOption.AllDirectories).All(Function(x) x.Substring(s.Length).All(Function(c) AscW(c) < 127))))
     End Function
 
     Public Function SizeOf1(p As String) As Long
@@ -209,6 +267,9 @@ Public Module Packer
         ElseIf name.EndsWith(".rar", StringComparison.OrdinalIgnoreCase) OrElse name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
             rx = "^" & Text.RegularExpressions.Regex.Escape(name.Substring(0, name.Length - 3)) & If(name.EndsWith("p"c) OrElse name.EndsWith("P"c), "z\d{2,3}$", "r\d{2,3}$")
         End If
+        If name.EndsWith(".ace", StringComparison.OrdinalIgnoreCase) Then rx = "^" & Text.RegularExpressions.Regex.Escape(name.Substring(0, name.Length - 3)) & "c\d{2,3}$"
+        m = Text.RegularExpressions.Regex.Match(name, "^(.*\.)\d{6}\.pea$", Text.RegularExpressions.RegexOptions.IgnoreCase)
+        If m.Success Then rx = "^" & Text.RegularExpressions.Regex.Escape(m.Groups(1).Value) & "\d{6}\.pea$"
         Dim all As New List(Of String) From {first}
         If rx <> "" Then all.AddRange(Directory.GetFiles(dir).Where(Function(f) f <> first AndAlso Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), rx, Text.RegularExpressions.RegexOptions.IgnoreCase)))
         Return all
