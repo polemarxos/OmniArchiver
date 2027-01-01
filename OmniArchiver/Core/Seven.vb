@@ -39,7 +39,7 @@ Public Module Seven
         w.Breathe()
         Using p = Process.Start(psi)
             w.Add(p)
-            Dim failed = False
+            Dim failed = False, seen As New Stopwatch()
             ' "reads" = how much the program will read in all; "windowIsError" = it only opens a window to complain
             Dim watch = If(Not OperatingSystem.IsWindows() OrElse (reads <= 0 AndAlso Not windowIsError), Nothing,
                            New Threading.Timer(Sub()
@@ -48,7 +48,16 @@ Public Module Seven
                                                            Dim done = ProcessControl.BytesRead(p)
                                                            If done > 0 Then w.Report(Math.Min(99, done * 100.0 / reads))
                                                        End If
-                                                       If windowIsError AndAlso ProcessControl.ShowsWindow(p.Id) Then failed = True : p.Kill(True)
+                                                       ' a complaint waits for a click; a window that only flashes by is none
+                                                       If windowIsError Then
+                                                           If Not ProcessControl.ShowsWindow(p.Id) Then
+                                                               seen.Reset()
+                                                           ElseIf Not seen.IsRunning Then
+                                                               seen.Start()
+                                                           ElseIf seen.ElapsedMilliseconds > 1500 Then
+                                                               failed = True : p.Kill(True)
+                                                           End If
+                                                       End If
                                                    Catch ex As Exception When TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is ComponentModel.Win32Exception
                                                    End Try
                                                End Sub, Nothing, 60, 60))

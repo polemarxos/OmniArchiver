@@ -572,6 +572,7 @@ Public Class ProgressForm
         _stop.Text = T("Κλείσιμο", "Close") : _stop.Icon1 = "" : _stop.Enabled = True
         ClientSize = New Size(ClientSize.Width, Math.Max(ClientSize.Height, _text.PreferredHeight + Theme.Px(Me, 130)))
         Reveal() : _stop.Focus()
+        If SelfTest.Running Then SelfTest.Errors.Add(title & ": " & message) : Close()
         If WindowState = FormWindowState.Minimized Then WindowState = FormWindowState.Normal
     End Sub
 

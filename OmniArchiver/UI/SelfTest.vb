@@ -5,10 +5,13 @@ Imports System.Windows.Forms
 
 ''' <summary>--selftest: goes through the pages with made-up files and waits at each, so that pictures can be taken.</summary>
 Public Module SelfTest
+    Public Property Running As Boolean
+    ''' <summary>What the progress window would have shown, and waited for a click.</summary>
+    Public ReadOnly Errors As New List(Of String)
     Public Async Function Run(f As MainForm, out As String) As Task
         Dim log As New List(Of String), bad = 0, root = Path.Combine(Path.GetTempPath(), "OmniArchiver-selftest")
         Dim check = Sub(what As String, ok As Boolean)
-                        log.Add(If(ok, "ok    ", "FAIL  ") & what)
+                        log.Add(If(ok, "ok    ", "FAIL  ") & what & If(Errors.Count = 0, "", "  [" & String.Join("; ", Errors) & "]")) : Errors.Clear()
                         If Not ok Then bad += 1
                         File.WriteAllLines(Path.Combine(out, "steps.txt"), log)   ' where it was, if it ever gets stuck
                     End Sub
@@ -31,6 +34,7 @@ Public Module SelfTest
                        d.Dispose()
                    End Sub
         Try
+            Running = True
             Directory.CreateDirectory(out)
             Temp.Remove(root)
             Dim trip = Path.Combine(root, T("Ταξίδι στη Νάξο", "Trip to Naxos")), photos = Path.Combine(trip, T("Φωτογραφίες", "Photos"))
