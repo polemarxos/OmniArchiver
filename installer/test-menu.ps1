@@ -56,12 +56,17 @@ Remove-Item "$dir\*.7z"
 Press 'a.txt', 'b.txt', 'folder' '7z (Ultra)'
 Wait-For "$dir\omni menu.7z"; Start-Sleep 2
 if (@(Get-ChildItem "$dir\*.7z").Count -ne 1) { throw 'More than one archive' }
-if ($Shots) { try { # a picture of the real menu, if Explorer lets itself be driven
+if ($Shots) { try { # a picture of the real menu, if Explorer lets itself be driven. The old, full menu also proves the tick for Windows 11.
+  Start-Process $Exe '--register-full' -Wait; Stop-Process -Name explorer -Force; Start-Sleep 5
+  (New-Object -ComObject WScript.Shell).SendKeys('%')
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
-  Start-Process explorer.exe "/select,`"$dir\folder.omni`""; Start-Sleep 6
+  Start-Process explorer.exe "/select,`"$dir\folder.omni`""; Start-Sleep 8
+  $a = [Windows.Automation.AutomationElement]
+  $i = $a::RootElement.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition($a::NameProperty, 'folder.omni'))) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.ListItem' } | Select-Object -First 1
+  if (!$i) { throw 'the file is not in the window' }; $i.SetFocus(); Start-Sleep 1
   [Windows.Forms.SendKeys]::SendWait('+{F10}'); Start-Sleep 3
-  $a = [Windows.Automation.AutomationElement]; $c = New-Object Windows.Automation.PropertyCondition($a::NameProperty, 'OmniArchiver')
-  $a::RootElement.FindAll('Descendants', $c) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.MenuItem' } | Select-Object -First 1 | ForEach-Object { $r = $_.Current.BoundingRectangle; [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ([int]($r.X + 60)), ([int]($r.Y + $r.Height / 2)); $_.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
+  $c = New-Object Windows.Automation.PropertyCondition($a::NameProperty, 'OmniArchiver')
+  $a::RootElement.FindAll('Descendants', $c) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.MenuItem' } | Select-Object -First 1 | ForEach-Object { 'The full menu has the line OmniArchiver'; $r = $_.Current.BoundingRectangle; [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ([int]($r.X + 60)), ([int]($r.Y + $r.Height / 2)); $_.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
   Start-Sleep 2; $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height
   [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$Shots\menu.png"); [Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}')
 } catch { "No picture of the menu: $_" } }

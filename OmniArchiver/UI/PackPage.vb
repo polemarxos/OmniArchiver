@@ -14,7 +14,7 @@ Public Class PackPage
     Private ReadOnly _level As Steps
     Private ReadOnly _warn As Label = Theme.Txt("", 9.0F, c:=Theme.Orange), _levelNote As Label = Theme.Txt("", 9.0F, c:=Theme.Muted)
     Private Shared ReadOnly Records As Integer() = {0, 1, 2, 3, 5, 10, 15, 20, 30, 50, 100}
-    Private ReadOnly _solid As ComboBox = Theme.Combo({T("Όχι, το καθένα μόνο του", "No, each by itself"), T("Ναι", "Yes"), T("Ναι, μεγαλύτερα μπλοκ", "Yes, larger blocks")}, 1, 190)
+    Private ReadOnly _solid As ComboBox = Theme.Combo({T("Όχι, το καθένα μόνο του", "No, each by itself"), T("Ναι, τα όμοια μαζί", "Yes, alike ones together"), T("Ναι, μεγαλύτερα μπλοκ", "Yes, larger blocks")}, 1, 190)
     Private ReadOnly _record As ComboBox = Theme.Combo(Records.Select(Function(n) If(n = 0, T("Όχι", "No"), n & "%" & If(n = 5, T("  (προτείνεται)", "  (suggested)"), ""))), 0, 190)
     Private ReadOnly _cores As ComboBox = Theme.Combo({T("Όλοι", "All")}.Concat(Enumerable.Range(1, Math.Min(64, Environment.ProcessorCount)).Select(Function(n) n.ToString())), 0, 190)
     ''' <summary>Only for .omni, and only for the other formats.</summary>
@@ -107,7 +107,7 @@ Public Class PackPage
         head(T("Σε κομμάτια;", "In pieces?")) : _forOthers.Add(right.Controls(right.Controls.Count - 1)) : right.Controls.Add(_split) : _forOthers.Add(_split)
         Dim saved = main.Prefs
         _solid.SelectedIndex = Math.Max(0, Math.Min(2, saved.OmniSolid)) : _record.SelectedIndex = Math.Max(0, Array.IndexOf(Records, saved.OmniRecovery)) : _cores.SelectedIndex = Math.Max(0, Math.Min(_cores.Items.Count - 1, saved.OmniThreads))
-        For Each x In {(T("Μαζί τα όμοια (solid)", "Alike together (solid)"), _solid, T("Μικρότερο αρχείο. Χωρίς solid, ένα μόνο αρχείο βγαίνει αμέσως και μια ζημιά χτυπάει λιγότερα.", "A smaller archive. Without solid a single file comes out at once, and damage hits fewer files.")),
+        For Each x In {("Solid", _solid, T("Μικρότερο αρχείο. Χωρίς solid, ένα μόνο αρχείο βγαίνει αμέσως και μια ζημιά χτυπάει λιγότερα.", "A smaller archive. Without solid a single file comes out at once, and damage hits fewer files.")),
                        (T("Recovery record", "Recovery record"), _record, T("Επιπλέον χώρος για να επισκευάζεται το αρχείο αν χαλάσει. Το 5% διορθώνει ζημιά ως περίπου 5%.", "Extra room so that the archive can be repaired if it gets damaged. 5% repairs damage up to about 5%.")),
                        (T("Πυρήνες", "Cores"), _cores, T("Λιγότεροι πυρήνες: πιο αργά, αλλά με λιγότερη μνήμη.", "Fewer cores: slower, but with less memory."))}
             Dim l = Theme.Txt(x.Item1), box = x.Item2
