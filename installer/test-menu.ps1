@@ -63,7 +63,7 @@ if ($Shots) { try { # a picture of the real menu, if Explorer lets itself be dri
   Start-Process explorer.exe "/select,`"$dir\folder.omni`""; Start-Sleep 8
   $a = [Windows.Automation.AutomationElement]
   $i = $a::RootElement.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition($a::NameProperty, 'folder.omni'))) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.ListItem' } | Select-Object -First 1
-  if (!$i) { throw 'the file is not in the window' }; $i.SetFocus(); Start-Sleep 1
+  if (!$i) { throw 'the file is not in the window' }; $i.SetFocus(); $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 1
   [Windows.Forms.SendKeys]::SendWait('+{F10}'); Start-Sleep 3
   $c = New-Object Windows.Automation.PropertyCondition($a::NameProperty, 'OmniArchiver')
   $a::RootElement.FindAll('Descendants', $c) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.MenuItem' } | Select-Object -First 1 | ForEach-Object { 'The full menu has the line OmniArchiver'; $r = $_.Current.BoundingRectangle; [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ([int]($r.X + 60)), ([int]($r.Y + $r.Height / 2)); $_.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
