@@ -9,6 +9,8 @@
     <OptionStrict>On</OptionStrict>
     <OptionInfer>On</OptionInfer>
     <Version>1.1.0</Version>
+    <!-- true: the release is a pre-release on GitHub and the app says "beta" -->
+    <Beta>true</Beta>
     <Product>OmniArchiver</Product>
     <Description>OmniArchiver</Description>
     <Company>polemarxos</Company>
@@ -20,6 +22,7 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="Beta" Value="$(Beta)" />
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />

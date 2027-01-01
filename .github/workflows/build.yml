@@ -33,6 +33,7 @@ jobs:
       attestations: write
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      beta: ${{ steps.ver.outputs.beta }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -50,6 +51,9 @@ jobs:
           else { $v = ([xml](Get-Content OmniArchiver/OmniArchiver.vbproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Bad version '$v'" }
           "version=$v" >> $env:GITHUB_OUTPUT
+          # <Beta>true</Beta> in the .vbproj makes the release a pre-release
+          $b = ([xml](Get-Content OmniArchiver/OmniArchiver.vbproj)).Project.PropertyGroup.Beta | Where-Object { $_ } | Select-Object -First 1
+          "beta=$(if ($b -eq 'true') { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
           "Version: $v" 
 
       - name: Restore
@@ -176,9 +180,11 @@ jobs:
       - name: Release notes from CHANGELOG.md
         env:
           V: ${{ needs.build.outputs.version }}
+          BETA: ${{ needs.build.outputs.beta }}
         run: |
           awk -v v="$V" '/^## /{ if (found) exit; if ($2 == v) { found = 1; next } } found' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "- Bug fixes and improvements" > notes.md
+          if [ "$BETA" = true ]; then printf 'Beta: still being tested, so expect bugs.\n\n' | cat - notes.md > n && mv n notes.md; fi
           printf '\n---\n\n**Download:** `OmniArchiver-Setup-<version>.exe` (installer, recommended) or `OmniArchiver-win-x64.zip` - unzip and run `OmniArchiver.exe` (standalone, no .NET needed, Windows 10/11 x64).\n' >> notes.md
           cat notes.md
 
@@ -206,7 +212,8 @@ jobs:
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || needs.build.outputs.version }}
-          name: OmniArchiver ${{ needs.build.outputs.version }}
+          name: OmniArchiver ${{ needs.build.outputs.version }}${{ needs.build.outputs.beta == 'true' && ' beta' || '' }}
+          prerelease: ${{ needs.build.outputs.beta == 'true' }}
           target_commitish: ${{ github.sha }}
           draft: true
           fail_on_unmatched_files: true
@@ -221,4 +228,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ID: ${{ steps.release.outputs.id }}
-        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest=true --jq '"Published " + .tag_name'
+          BETA: ${{ needs.build.outputs.beta }}
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -F prerelease="$BETA" -f make_latest="$([ "$BETA" = true ] && echo false || echo true)" --jq '"Published " + .tag_name'

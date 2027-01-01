@@ -281,6 +281,14 @@ Public Class CoreTests
         Assert.True(UpdateLogic.IsNewer(UpdateLogic.ParseVersion("1.10.0"), New Version(1, 9, 9, 0)))
         Assert.Equal("ab", UpdateLogic.HashFromSums("AB  x.zip" & vbLf & "cd  y.zip", "x.zip"))
     End Sub
+    <Fact> Public Sub UpdatesBetaOnlyForBeta()
+        Dim json = "[{""tag_name"":""1.9.0"",""draft"":true,""prerelease"":false},{""tag_name"":""1.2.0"",""draft"":false,""prerelease"":true},{""tag_name"":""v1.1.0"",""draft"":false,""prerelease"":false}]"
+        Using d = Text.Json.JsonDocument.Parse(json)
+            Assert.Equal("1.2.0", UpdateLogic.Newest(d.RootElement, True).GetProperty("tag_name").GetString())
+            Assert.Equal("v1.1.0", UpdateLogic.Newest(d.RootElement, False).GetProperty("tag_name").GetString())
+        End Using
+        Using d = Text.Json.JsonDocument.Parse("[]") : Assert.Equal(Text.Json.JsonValueKind.Undefined, UpdateLogic.Newest(d.RootElement, True).ValueKind) : End Using
+    End Sub
 
     <Fact>
     Public Sub Comments_of_archives()

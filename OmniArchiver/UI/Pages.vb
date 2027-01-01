@@ -327,7 +327,7 @@ Public Class SettingsPage
                                             s.CheckUpdates = news.Checked : s.Save()
                                         End Sub
         Row(SizeType.AutoSize).Controls.Add(after) : Row(SizeType.AutoSize).Controls.Add(slow) : Row(SizeType.AutoSize).Controls.Add(news)
-        Dim about = Theme.Txt("OmniArchiver " & Updater.Current().ToString(3) & "  ·  7-Zip, FreeArc, ZPAQ, PEA, PAQ", 9.0F, c:=Theme.Muted)
+        Dim about = Theme.Txt("OmniArchiver " & Updater.ShownVersion() & "  ·  7-Zip, FreeArc, ZPAQ, PEA, PAQ", 9.0F, c:=Theme.Muted)
         about.Margin = New Padding(0, 6, 12, 0)
         Dim foot = Line(about, New Btn(T("Έλεγχος για νέα έκδοση", "Check for a new version"), "", Look.Plain, Sub() main.CheckUpdate(True)), New Btn(T("Άδειες", "Licences"), "", Look.Plain, Sub() Shell.Start(Path.Combine(AppContext.BaseDirectory, "tools", "THIRD-PARTY.txt"))))
         foot.Margin = New Padding(0, 18, 0, 0)

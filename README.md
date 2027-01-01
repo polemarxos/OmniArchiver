@@ -1,6 +1,8 @@
 <img src="docs/icon.png" width="96" alt="">
 
-# OmniArchiver
+# OmniArchiver (beta)
+
+**Beta version:** it is still being tested, so expect bugs. Keep a copy of files you cannot lose. Found a bug? [Tell me](https://github.com/polemarxos/OmniArchiver/issues).
 
 Windows app (VB.NET, .NET 10) that opens, makes and converts archives. Two big targets on the first page: drop an archive to take things out, drop files to pack them.
 
@@ -21,7 +23,7 @@ Windows app (VB.NET, .NET 10) that opens, makes and converts archives. Two big t
 
 ## Install
 
-`OmniArchiver-Setup-x.y.z.exe`: one page of choices and done. Or unzip `OmniArchiver-win-x64.zip` anywhere and run `OmniArchiver.exe`. Windows 10/11 x64, nothing else to install.
+Download it from the [releases](https://github.com/polemarxos/OmniArchiver/releases). `OmniArchiver-Setup-x.y.z.exe`: one page of choices and done. Or unzip `OmniArchiver-win-x64.zip` anywhere and run `OmniArchiver.exe`. Windows 10/11 x64, nothing else to install.
 
 ## Build
 

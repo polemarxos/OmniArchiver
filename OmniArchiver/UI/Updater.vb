@@ -30,21 +30,32 @@ Public Module Updater
     Public Function Current() As Version
         Return GetType(Updater).Assembly.GetName().Version
     End Function
+    Public ReadOnly Property IsBeta As Boolean
+        Get
+            Return GetType(Updater).Assembly.GetCustomAttributes(GetType(Reflection.AssemblyMetadataAttribute), False).
+                Cast(Of Reflection.AssemblyMetadataAttribute)().Any(Function(a) a.Key = "Beta" AndAlso a.Value = "true")
+        End Get
+    End Property
+    ''' <summary>What people see: 1.1.0 or 1.1.0 beta.</summary>
+    Public Function ShownVersion() As String
+        Return Current().ToString(3) & If(IsBeta, " beta", "")
+    End Function
     Private Function Client() As HttpClient
         Dim c As New HttpClient With {.Timeout = TimeSpan.FromMinutes(15)}
         c.DefaultRequestHeaders.UserAgent.ParseAdd("OmniArchiver/" & Current().ToString(3))
         Return c
     End Function
 
-    ''' <summary>The newer release, or Nothing.</summary>
+    ''' <summary>The newer release, or Nothing. A beta copy also takes newer betas, which GitHub leaves out of "latest".</summary>
     Public Async Function CheckAsync() As Task(Of UpdateInfo)
         Using c = Client()
             c.Timeout = TimeSpan.FromSeconds(20)
-            Using r = Await c.GetAsync("https://api.github.com/repos/" & Repo & "/releases/latest")
+            Using r = Await c.GetAsync("https://api.github.com/repos/" & Repo & "/releases?per_page=30")
                 If r.StatusCode = Net.HttpStatusCode.NotFound Then Return Nothing
                 r.EnsureSuccessStatusCode()
                 Using doc = JsonDocument.Parse(Await r.Content.ReadAsStringAsync())
-                    Dim root = doc.RootElement
+                    Dim root = UpdateLogic.Newest(doc.RootElement, IsBeta)
+                    If root.ValueKind <> JsonValueKind.Object Then Return Nothing
                     Dim info As New UpdateInfo With {.Version = UpdateLogic.ParseVersion(root.GetProperty("tag_name").GetString()), .Notes = If(root.GetProperty("body").GetString(), "")}
                     Dim cut = info.Notes.IndexOf(vbLf & "---", StringComparison.Ordinal)
                     If cut > 0 Then info.Notes = info.Notes.Substring(0, cut)
