@@ -1,0 +1,103 @@
+name: New 7-Zip?
+
+# Once a week: is there a newer 7-Zip than the one in get-tools.ps1? Then it goes on a branch of its own, the whole build
+# with all tests runs there, and an issue tells the owner how it went. Nothing is merged and nothing is released from here.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Try this version instead of the latest (only to test this workflow)'
+        default: ''
+
+permissions:
+  contents: write     # the branch
+  actions: write      # starts the build on it
+  issues: write       # the message
+
+concurrency: seven-zip
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TRY: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare the versions
+        id: v
+        run: |
+          set -euo pipefail
+          have=$(grep -oP 'ip7z/7zip/releases/download/\K[0-9.]+' installer/get-tools.ps1)
+          if [ -n "$TRY" ]; then new=$TRY; else new=$(gh api repos/ip7z/7zip/releases/latest --jq .tag_name); fi
+          [[ $new =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::Strange version: $new"; exit 1; }
+          echo "In the program: $have, out there: $new"
+          go=true
+          if [ "$have" = "$new" ]; then go=false; fi
+          if [ -z "$TRY" ] && [ "$(printf '%s\n' "$have" "$new" | sort -V | tail -1)" = "$have" ]; then go=false; fi
+          # one message for each version, also when it has been closed
+          if [ -z "$TRY" ] && [ -n "$(gh issue list -R "$GITHUB_REPOSITORY" --state all --limit 200 --json title --jq ".[]|select(.title|startswith(\"7-Zip $new:\"))|.title")" ]; then echo "Already told."; go=false; fi
+          { echo "have=$have"; echo "new=$new"; echo "go=$go"; } >> "$GITHUB_OUTPUT"
+
+      - name: Put it on a branch
+        if: steps.v.outputs.go == 'true'
+        env:
+          HAVE: ${{ steps.v.outputs.have }}
+          NEW: ${{ steps.v.outputs.new }}
+        run: |
+          set -euo pipefail
+          full="7z${NEW//./}-x64.exe"; old="7z${HAVE//./}-x64.exe"
+          for f in 7zr.exe "$full"; do
+            curl -fsSL --retry 3 -o "/tmp/$f" "https://github.com/ip7z/7zip/releases/download/$NEW/$f"
+            sum=$(sha256sum "/tmp/$f" | cut -d' ' -f1)
+            # GitHub keeps its own checksum of every file of a release
+            want=$(gh api "repos/ip7z/7zip/releases/tags/$NEW" --jq ".assets[]|select(.name==\"$f\")|.digest // \"\"")
+            [ "$want" = "sha256:$sum" ] || { echo "::error::$f: checksum $sum, GitHub says '$want'"; exit 1; }
+            if [ "$f" = 7zr.exe ]; then small=$sum; else big=$sum; fi
+          done
+          s=installer/get-tools.ps1
+          sed -i "s|ip7z/7zip/releases/download/$HAVE/|ip7z/7zip/releases/download/$NEW/|; s|$old|$full|" $s
+          sed -i -E "/7zr\.exe'/s/'[0-9a-f]{64}'/'$small'/; /-x64\.exe'/s/'[0-9a-f]{64}'/'$big'/" $s
+          sed -i "s|7-Zip $HAVE,|7-Zip $NEW,|" installer/THIRD-PARTY.txt
+          git diff; [ "$(git diff --numstat | awk '{n+=$1} END {print n}')" = 4 ] || { echo "::error::Not the four lines expected"; exit 1; }
+          git config user.name polemarxos; git config user.email polemarxos@users.noreply.github.com
+          git checkout -qb "7zip-$NEW"; git commit -qam "7-Zip $NEW"; git push -qf origin "7zip-$NEW"
+
+      - name: Build and test it
+        if: steps.v.outputs.go == 'true'
+        id: b
+        env:
+          BRANCH: 7zip-${{ steps.v.outputs.new }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          id=""; for i in $(seq 30); do sleep 5; id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build.yml --commit "$sha" --json databaseId --jq '.[0].databaseId // ""'); [ -n "$id" ] && break; done
+          [ -n "$id" ] || { echo "::error::The build did not start"; exit 1; }
+          echo "url=https://github.com/$GITHUB_REPOSITORY/actions/runs/$id" >> "$GITHUB_OUTPUT"
+          if gh run watch "$id" -R "$GITHUB_REPOSITORY" --interval 30 --exit-status > /dev/null; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Tell the owner
+        if: always() && steps.v.outputs.go == 'true'
+        env:
+          HAVE: ${{ steps.v.outputs.have }}
+          NEW: ${{ steps.v.outputs.new }}
+          OK: ${{ steps.b.outputs.ok }}
+          URL: ${{ steps.b.outputs.url || format('https://github.com/{0}/actions/runs/{1}', github.repository, github.run_id) }}
+        run: |
+          set -euo pipefail
+          page="https://github.com/$GITHUB_REPOSITORY/compare/main...7zip-$NEW"
+          if [ "$OK" = true ]; then
+            title="7-Zip $NEW: πέρασε τις δοκιμές"
+            body="Βγήκε το 7-Zip $NEW. Το OmniArchiver έχει τώρα το $HAVE."$'\n\n'"Όλες οι δοκιμές πέρασαν με το νέο: $URL"$'\n\n'"Για να μπει στο πρόγραμμα: κάνε merge το [7zip-$NEW]($page), ανέβασε την έκδοση και βγάλε release. Αν δεν το θέλεις, κλείσε απλώς αυτό το μήνυμα."
+          else
+            title="7-Zip $NEW: δεν πέρασε τις δοκιμές"
+            body="Βγήκε το 7-Zip $NEW, αλλά κάτι δεν πήγε καλά: $URL"$'\n\n'"Το OmniArchiver μένει στο $HAVE. Αλλαγές: [7zip-$NEW]($page)"
+          fi
+          [ -z "$TRY" ] || title="$title (δοκιμή του ελέγχου)"
+          body="$body"$'\n\n'"Τι άλλαξε στο 7-Zip: https://github.com/ip7z/7zip/releases/tag/$NEW"
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body" --assignee "$GITHUB_REPOSITORY_OWNER"
