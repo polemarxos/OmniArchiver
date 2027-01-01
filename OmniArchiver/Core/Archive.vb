@@ -16,6 +16,17 @@ Public Class Archive
     Private _verified As Boolean
     ''' <summary>Set for the kinds that 7-Zip doesn't know.</summary>
     Private _other As Outsider
+    Public ReadOnly Property IsOmni As Boolean
+        Get
+            Return TypeOf _other Is OmniOutsider
+        End Get
+    End Property
+    ''' <summary>The .omni engine has no renaming.</summary>
+    Public ReadOnly Property CanRename As Boolean
+        Get
+            Return LockedWhy = "" AndAlso Not IsOmni
+        End Get
+    End Property
 
     Public ReadOnly Property Name As String
         Get
@@ -127,6 +138,7 @@ Public Class Archive
                      End Function
             If Not go(Password) Then HiddenNames = True : WithPasswords(w, go) : _verified = True
             Info = got
+            If IsOmni AndAlso Info.AnyEncrypted Then HiddenNames = True
             Info.PhysicalSize = Packer.Pieces(SourcePath).Sum(Function(f) New FileInfo(f).Length)
             Return
         End If
@@ -150,7 +162,7 @@ Public Class Archive
     Private Sub WithPasswords(w As Work, fits As Func(Of String, Boolean))
         If w.KnownPasswords IsNot Nothing Then
             For Each p In w.KnownPasswords.Invoke()
-                If p <> "" AndAlso Not p.Contains(""""c) AndAlso fits(p) Then Password = p : Return
+                If p <> "" AndAlso (IsOmni OrElse Not p.Contains(""""c)) AndAlso fits(p) Then Password = p : Return
             Next
         End If
         Dim wrong = Password <> ""
@@ -189,6 +201,7 @@ Public Class Archive
     End Class
 
     Private Function WhyLocked() As String
+        If IsOmni Then Return If((New FileInfo(SourcePath).Attributes And FileAttributes.ReadOnly) <> 0, T("Το αρχείο είναι «μόνο για ανάγνωση».", "The file is read-only."), "")
         If WorkPath <> SourcePath Then Return T("Αυτό το είδος δεν αλλάζει επί τόπου. Κάνε το ZIP ή 7z με τη «Μετατροπή».", "This kind can't be changed in place. Turn it into ZIP or 7z with ""Convert"".")
         If Info.IsVolume Then Return T("Είναι κομμένο σε κομμάτια και δεν αλλάζει. Κάνε το ένα αρχείο με τη «Μετατροπή».", "It is split into pieces and can't be changed. Turn it into one file with ""Convert"".")
         If SourcePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) OrElse TypeSwitch() = "" Then
@@ -387,6 +400,13 @@ Public Class Archive
 
     ' ---------------------------------------------------------------- changes (zip, 7z, tar, wim)
 
+    ''' <summary>Changes that the .omni engine makes by itself.</summary>
+    Private Sub EditOmni(w As Work, change As Action)
+        If LockedWhy <> "" Then Throw New UserException(LockedWhy)
+        Outside(change)
+        Read(w)
+    End Sub
+
     Private Function Edit(w As Work, command As String, more As IEnumerable(Of String), Optional dir As String = "") As ToolRun
         If LockedWhy <> "" Then Throw New UserException(LockedWhy)
         Dim args As New List(Of String) From {command, TypeSwitch()}
@@ -404,6 +424,7 @@ Public Class Archive
     Public Sub Add(w As Work, sources As IReadOnlyList(Of String), folder As String)
         EnsurePassword(w)
         w.Stage = T("Προσθήκη", "Adding")
+        If IsOmni Then Packer.NoTwins(sources) : EditOmni(w, Sub() Omni.Add(w, SourcePath, Password, Info, sources, folder)) : Return
         If folder = "" Then
             Packer.NoTwins(sources)
             Seven.WithList(sources, Function(f) Edit(w, "a", {"-i@" & f, "--", WorkPath}))
@@ -424,10 +445,12 @@ Public Class Archive
     Public Sub Delete(w As Work, items As IReadOnlyList(Of String))
         If HiddenNames Then EnsurePassword(w)
         w.Stage = T("Διαγραφή", "Deleting")
+        If IsOmni Then EditOmni(w, Sub() Omni.Delete(w, SourcePath, Password, items)) : Return
         Seven.WithList(items, Function(f) Edit(w, "d", {"-i@" & f, "--", WorkPath}))
     End Sub
 
     Public Sub Rename(w As Work, item As String, newName As String)
+        If IsOmni Then Throw New UserException(T("Τα .omni δεν έχουν ακόμη μετονομασία.", ".omni archives can't rename yet."))
         newName = newName.Trim()
         If newName = "" OrElse newName.IndexOfAny("\/:*?""<>|".ToCharArray()) >= 0 OrElse newName = "." OrElse newName = ".." Then Throw New UserException(T("Αυτό το όνομα δεν γίνεται. Μην βάζεις \ / : * ? "" < > |", "This name is not possible. Don't use \ / : * ? "" < > |"))
         Dim cut = item.LastIndexOf("\"c), target = If(cut < 0, "", item.Substring(0, cut + 1)) & newName
@@ -445,6 +468,7 @@ Public Class Archive
         Dim root = Temp.NewFolder()
         Try
             Directory.CreateDirectory(Path.Combine(root, Native(full)))
+            If IsOmni Then EditOmni(w, Sub() Omni.Add(w, SourcePath, Password, Info, {Path.Combine(root, Native(full))}, folder)) : Return
             Edit(w, "a", {"--", WorkPath, Native(full.Split("\"c)(0))}, root)
         Finally
             Temp.Remove(root)

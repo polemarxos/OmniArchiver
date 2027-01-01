@@ -8,7 +8,7 @@
     <StartupObject>OmniArchiver.Program</StartupObject>
     <OptionStrict>On</OptionStrict>
     <OptionInfer>On</OptionInfer>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <!-- true: the release is a pre-release on GitHub and the app says "beta" -->
     <Beta>true</Beta>
     <Product>OmniArchiver</Product>

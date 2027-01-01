@@ -97,7 +97,9 @@ Public Class ToolsPage
             ("cut", T("Κόψιμο σε κομμάτια", "Split into pieces"), T("Για email ή για στικάκι FAT32", "For email or a FAT32 stick"), AddressOf Split),
             ("join", T("Ένωση κομματιών", "Join pieces"), T("Από .001, .002… πάλι ένα αρχείο", "From .001, .002… back to one file"), AddressOf Join),
             ("dice", T("Νέος κωδικός", "New password"), T("Δυνατός κωδικός, έτοιμος για αντιγραφή", "A strong password, ready to copy"), Sub() NewPassword(main)),
-            ("fire", T("Οριστική διαγραφή", "Delete for good"), T("Σβήνει αρχεία ώστε να μην ανακτώνται", "Wipes files so they can't be recovered"), AddressOf Wipe)}
+            ("fire", T("Οριστική διαγραφή", "Delete for good"), T("Σβήνει αρχεία ώστε να μην ανακτώνται", "Wipes files so they can't be recovered"), AddressOf Wipe),
+            ("mend", T("Επισκευή .omni", "Repair .omni"), T("Αν χάλασε και έχει recovery record", "If it is damaged and has a recovery record"), AddressOf Mend)}
+            If x.Item1 = "mend" AndAlso Not Toolbox.Has("omni") Then Continue For
             t1.Controls.Add(New Tile(x.Item1, x.Item2, x.Item3, x.Item4) With {.Margin = New Padding(If(i Mod 2 = 0, 0, 7), 0, If(i Mod 2 = 0, 7, 0), 14)}, i Mod 2, i \ 2)
             i += 1
         Next
@@ -111,6 +113,16 @@ Public Class ToolsPage
     Private Sub Test()
         Dim f = Pick.Files(Main, T("Ποια να ελέγξω;", "Which ones to test?"), True)
         If f.Length > 0 Then Main.TestFiles(f)
+    End Sub
+    Private Sub Mend()
+        Dim f = Pick.Files(Main, T("Ποιο .omni να επισκευάσω;", "Which .omni to repair?"), many:=False, onlyOmni:=True)
+        If f.Length > 0 Then MendFile(f(0))
+    End Sub
+    Public Sub MendFile(file As String)
+        Dim r As (Made As String, Sectors As Long) = ("", 0)
+        If Not ProgressForm.Run(Main, T("Επισκευή", "Repairing"), Sub(w) r = Omni.Repair(w, file)) Then Return
+        If r.Made = "" Then Main.Notify(T("Δεν βρέθηκε ζημιά στο ", "No damage was found in ") & Path.GetFileName(file) & ".") : Return
+        Main.Notify(T("Επισκευάστηκε: ", "Repaired: ") & Path.GetFileName(r.Made) & If(r.Sectors > 0, T("  ·  διορθώθηκαν ", "  ·  mended ") & Fmt.Size(r.Sectors * 4096), "") & T(". Το χαλασμένο έμεινε όπως ήταν.", ". The damaged one was left as it was."), T("Άνοιγμα", "Open it"), Sub() Main.OpenArchive(r.Made))
     End Sub
     Private Sub Hash()
         Dim f = Pick.Files(Main, T("Ποιο αρχείο;", "Which file?"), many:=False)
@@ -308,7 +320,7 @@ Public Class SettingsPage
             hint.Margin = New Padding(20, 0, 0, 2) : hint.MaximumSize = New Size(740, 0) : Row(SizeType.AutoSize).Controls.Add(hint)
         End If
         head(T("Διπλό κλικ", "Double click"))
-        Dim open1 = Theme.Tick(T("Να ανοίγει τα zip, rar, 7z, ace, arc, zpaq…", "Open zip, rar, 7z, ace, arc, zpaq…"), Shell.OpensFiles())
+        Dim open1 = Theme.Tick(T("Να ανοίγει τα zip, rar, 7z, omni, ace, arc, zpaq…", "Open zip, rar, 7z, omni, ace, arc, zpaq…"), Shell.OpensFiles())
         Dim windows As New Btn(T("Επιλογή στα Windows…", "Choose in Windows…"), "", Look.Plain, Sub() Shell.Start("ms-settings:defaultapps?registeredAppUser=OmniArchiver")) With {.Visible = open1.Checked, .Margin = New Padding(20, 0, 0, 4)}
         AddHandler open1.Click, Sub()
                                     Shell.SetOpensFiles(open1.Checked) : windows.Visible = open1.Checked

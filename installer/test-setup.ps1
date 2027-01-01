@@ -11,9 +11,10 @@ function Check($step, $there, $root) {
   foreach ($d in $mine, $moved, $all) { if ((Test-Path "$d\OmniArchiver.exe") -ne ($d -eq $there)) { throw "${step}: wrong copies, $d" } }
   foreach ($r in 'HKCU:', 'HKLM:') { if ((Test-Path "$r\$key") -ne ($r -eq $root)) { throw "${step}: wrong entry in $r" } }
   if ($there) {
-    $c = (Get-Item -LiteralPath 'HKCU:\Software\Classes\*\shell\OmniArchiver.5pack0\command').GetValue('')
+    if (!(Test-Path "$there\tools\omni\engine.dll")) { throw "${step}: engine.dll is missing" }
+    $c = (Get-Item -LiteralPath 'HKCU:\Software\Classes\*\shell\OmniArchiver\shell\5pack0\command').GetValue('')
     if ($c -notlike "*$there\OmniArchiver.exe*") { throw "${step}: the menu starts $c" }
-  } elseif (Test-Path -LiteralPath 'HKCU:\Software\Classes\*\shell\OmniArchiver.5pack0') { throw "${step}: the menu stayed" }
+  } elseif (Test-Path -LiteralPath 'HKCU:\Software\Classes\*\shell\OmniArchiver') { throw "${step}: the menu stayed" }
   "ok  $step"
 }
 Install '/CURRENTUSER'; Check 'only for me' $mine 'HKCU:'

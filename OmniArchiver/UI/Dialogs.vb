@@ -51,6 +51,22 @@ Public Class Dlg
         Body.Controls.Add(l)
         Return l
     End Function
+    ''' <summary>A choice of format with its levels; the note appears only when there is something to know.</summary>
+    Protected Sub Levels(kinds As List(Of PackFormat), kind As ComboBox, level As Steps, usual As Integer)
+        Dim note = Theme.Txt("", 9.0F, c:=Theme.Orange)
+        note.MaximumSize = New Size(380, 0) : note.Margin = New Padding(0, 0, 0, 8)
+        Body.Controls.Add(note)
+        Dim fresh = Sub()
+                        note.Text = PackPage.Note(kinds(kind.SelectedIndex), level.Value) : note.Visible = note.Text <> ""
+                    End Sub
+        Dim change = Sub()
+                         Dim f = kinds(kind.SelectedIndex)
+                         level.Enabled = f.Levels : level.SetNames(If(f.LevelNames, PackPage.LevelNames()), If(f.LevelNames Is Nothing, usual, f.StartLevel)) : fresh()
+                     End Sub
+        AddHandler level.Changed, Sub() fresh()
+        AddHandler kind.SelectedIndexChanged, Sub() change()
+        change()
+    End Sub
     Protected Function AddButton(text As String, result As DialogResult, Optional kind As Look = Look.Plain) As Btn
         Dim b As New Btn(text, "", kind) With {.DialogResult = result}
         Buttons.Controls.Add(b)
@@ -105,10 +121,11 @@ Public Class Notice
 End Class
 
 Public Module Pick
-    Public Function Files(owner As IWin32Window, title As String, Optional onlyArchives As Boolean = False, Optional many As Boolean = True) As String()
+    Public Function Files(owner As IWin32Window, title As String, Optional onlyArchives As Boolean = False, Optional many As Boolean = True, Optional onlyOmni As Boolean = False) As String()
         Using d As New OpenFileDialog With {.Title = title, .Multiselect = many, .CheckFileExists = True}
             Dim all = T("Όλα τα αρχεία", "All files") & "|*.*"
             d.Filter = If(onlyArchives, T("Συμπιεσμένα αρχεία", "Archives") & "|" & String.Join(";", Formats.Associated.Concat({".iso", ".001", ".cbz", ".cbr", ".jar", ".apk"}).Distinct().Select(Function(e) "*" & e)) & "|" & all, all)
+            If onlyOmni Then d.Filter = "OMNI|*" & Omni.Ending & "|" & all
             Return If(d.ShowDialog(owner) = DialogResult.OK, d.FileNames, Array.Empty(Of String)())
         End Using
     End Function
@@ -242,10 +259,10 @@ Public Class ConvertDialog
         _kind = Theme.Combo(_kinds.Select(Function(k) k.Name & "  –  " & k.About), 0, 380)
         Dim first = If(files(0).EndsWith(".zip", StringComparison.OrdinalIgnoreCase), "7z", "zip")
         Body.Controls.Add(_kind)
-        Body.Controls.Add(Theme.Txt(T("Συμπίεση", "Compression"))) : Body.Controls.Add(_level)
+        Body.Controls.Add(Theme.Txt(T("Συμπίεση", "Compression"))) : Body.Controls.Add(_level) : Levels(_kinds, _kind, _level, 2)
         Body.Controls.Add(Theme.Txt(T("Κωδικός για το νέο (αν θέλεις)", "Password for the new one (optional)"))) : Body.Controls.Add(_pass)
         AddHandler _kind.SelectedIndexChanged, Sub()
-                                                   _pass.Enabled = _kinds(_kind.SelectedIndex).Password : _level.Enabled = _kinds(_kind.SelectedIndex).Levels
+                                                   _pass.Enabled = _kinds(_kind.SelectedIndex).Password
                                                End Sub
         _kind.SelectedIndex = _kinds.FindIndex(Function(k) k.Id = first)
         Body.Controls.Add(_bin)
@@ -264,13 +281,15 @@ Public Class QuickDialog
             Return _kinds(_kind.SelectedIndex).Id & ":" & _level.Value
         End Get
     End Property
+    Friend Sub Choose(id As String)
+        _kind.SelectedIndex = _kinds.FindIndex(Function(k) k.Id = id)
+    End Sub
     Public Sub New()
         MyBase.New(T("Νέα εντολή στο δεξί κλικ", "New command in the right-click menu"))
         Say(T("Σε ποιο είδος να συμπιέζει αμέσως;", "Which format should it compress to at once?"))
         _kind = Theme.Combo(_kinds.Select(Function(k) k.Name & "  –  " & k.About), 0, 380)
         _kind.MaxDropDownItems = 20
-        Body.Controls.Add(_kind) : Body.Controls.Add(Theme.Txt(T("Συμπίεση", "Compression"))) : Body.Controls.Add(_level)
-        AddHandler _kind.SelectedIndexChanged, Sub() _level.Enabled = _kinds(_kind.SelectedIndex).Levels
+        Body.Controls.Add(_kind) : Body.Controls.Add(Theme.Txt(T("Συμπίεση", "Compression"))) : Body.Controls.Add(_level) : Levels(_kinds, _kind, _level, 4)
         Finish(T("Προσθήκη", "Add"))
     End Sub
 End Class
@@ -463,6 +482,7 @@ Public Class ProgressForm
         _slow.Checked = LowPriority : _w.LowPriority = LowPriority : _slow.Anchor = AnchorStyles.Left
         AddHandler _slow.CheckedChanged, Sub() _w.LowPriority = _slow.Checked
         AddHandler _pause.Click, Sub()
+                                     If Not _w.CanPause Then Return
                                      _w.Paused = Not _w.Paused
                                      _pause.Text = If(_w.Paused, T("Συνέχεια", "Continue"), T("Παύση", "Pause")) : _pause.Icon1 = If(_w.Paused, "play", "pause")
                                      If _w.Paused Then _clock.Stop() Else _clock.Start()
@@ -579,6 +599,7 @@ Public Class ProgressForm
     Private Sub Tick(sender As Object, e As EventArgs) Handles _t.Tick
         If _done OrElse IsDisposed Then Return
         If Not _shown AndAlso _clock.ElapsedMilliseconds > If(_main Is Nothing, 350, 700) Then Reveal()
+        If _pause.Visible <> _w.CanPause Then _pause.Visible = _w.CanPause
         Dim gone = "  ·  " & T("πέρασαν ", "elapsed ") & Fmt.Clock(_clock.Elapsed)
         If _w.Paused Then _time.Text = T("Σε παύση", "Paused") & gone : Return
         If _w.Token.IsCancellationRequested Then Return

@@ -21,14 +21,26 @@ Public Module Shell
     Private Function Command(verb As String) As String
         Return """" & Environment.ProcessPath & """ " & verb & " ""%1"""
     End Function
-    Private Sub Verb(root As String, id As String, text As String, verb1 As String, Optional icon As Boolean = False)
-        SetKey(root & "\shell\" & id, "MUIVerb", text)
-        SetKey(root & "\shell\" & id, "MultiSelectModel", "Player")
-        If icon Then SetKey(root & "\shell\" & id, "Icon", """" & Environment.ProcessPath & """,0")
-        SetKey(root & "\shell\" & id & "\command", "", Command(verb1))
+    Private Sub Verb(root As String, id As String, text As String, verb1 As String, Optional apart As Boolean = False)
+        Dim at = root & "\shell\" & Parent & "\shell\" & id
+        SetKey(at, "MUIVerb", text)
+        SetKey(at, "MultiSelectModel", "Player")
+        If apart Then
+            Using k = Registry.CurrentUser.CreateSubKey(at) : k.SetValue("CommandFlags", &H20, RegistryValueKind.DWord) : End Using ' a line above it
+        End If
+        SetKey(at & "\command", "", Command(verb1))
     End Sub
+    ''' <summary>The one line "OmniArchiver" that opens to the right.</summary>
+    Private Sub Top(root As String)
+        Dim at = root & "\shell\" & Parent
+        SetKey(at, "MUIVerb", "OmniArchiver")
+        SetKey(at, "Icon", """" & Environment.ProcessPath & """,0")
+        SetKey(at, "MultiSelectModel", "Player")
+        SetKey(at, "SubCommands", "")
+    End Sub
+    ''' <summary>The same name everywhere: on an archive Windows shows the one for archives and leaves out the one for all files.</summary>
+    Private Const Parent As String = "OmniArchiver"
 
-    Private Const Own As String = "OmniArchiver."
     ''' <summary>"format:level" for every line that packs at once.</summary>
     Public Property Quick As New List(Of String) From {"7z:4"}
 
@@ -37,7 +49,7 @@ Public Module Shell
     End Function
     ''' <summary>The menu points to this copy of the program and not to one that was moved or removed.</summary>
     Public Function MenuIsMine() As Boolean
-        Using k = Registry.CurrentUser.OpenSubKey(Classes & "*\shell\" & Own & "9ask\command")
+        Using k = Registry.CurrentUser.OpenSubKey(Classes & "SystemFileAssociations\.omni\shell\" & Parent & "\shell\1open\command") ' the newest kind: an older version had no line for it
             Return If(TryCast(k?.GetValue(""), String), "").Contains(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)
         End Using
     End Function
@@ -45,13 +57,14 @@ Public Module Shell
     ''' <summary>"7z:4" → "7z (Ultra)".</summary>
     Public Function QuickName(q As String) As String
         Dim p = QuickParts(q), f = Formats.ById(p.Id)
+        If f.LevelNames IsNot Nothing Then Return f.Name & " (" & f.LevelNames(p.Level).ToLower(Fmt.Culture) & ")"
         If Not f.Levels OrElse p.Level = 2 Then Return f.Name
         Return f.Name & " (" & If(p.Level = 4, "Ultra", PackPage.LevelNames()(p.Level).ToLower(Fmt.Culture)) & ")"
     End Function
     Public Function QuickParts(q As String) As (Id As String, Level As Integer)
         Dim x = If(q, "").Split(":"c), n = 4
         If x.Length < 2 OrElse Not Integer.TryParse(x(1), n) OrElse n < 0 OrElse n > 4 Then n = 4
-        Return (If(Formats.Creatable().Any(Function(f) f.Id = x(0)), x(0), "7z"), n)
+        Return (If(Formats.Creatable().Any(Function(f) f.Id = x(0)), x(0), "7z"), Math.Min(n, If(Formats.ById(x(0)).LevelNames?.Length, 5) - 1))
     End Function
 
     Private Sub Forget(place As String)
@@ -63,22 +76,29 @@ Public Module Shell
         End Using
     End Sub
 
+    Private Sub Packing(root As String, apart As Boolean)
+        Dim n = Math.Min(8, Quick.Count)
+        For i = 0 To n - 1
+            Dim p = QuickParts(Quick(i))
+            Verb(root, "5pack" & i, T("Συμπίεση σε ", "Compress to ") & QuickName(Quick(i)), "--pack " & p.Id & ":" & p.Level, apart AndAlso i = 0)
+        Next
+        Verb(root, "9ask", T("Συμπίεση με επιλογές…", "Compress with options…"), "--add", apart AndAlso n = 0)
+    End Sub
+
     Public Sub SetMenu(on1 As Boolean)
         For Each place In {"*", "Directory"} : Forget(place) : Next
         For Each ext In MenuKinds() : Forget("SystemFileAssociations\" & ext) : Next
         If on1 Then
             For Each ext In MenuKinds()
                 Dim at = Classes & "SystemFileAssociations\" & ext
-                Verb(at, Own & "1open", T("Άνοιγμα με το OmniArchiver", "Open with OmniArchiver"), "--open", True)
-                Verb(at, Own & "2here", T("Αποσυμπίεση εδώ", "Extract here"), "--extract", True)
-                Verb(at, Own & "3to", T("Αποσυμπίεση σε…", "Extract to…"), "--extract-to", True)
+                Top(at)
+                Verb(at, "1open", T("Άνοιγμα", "Open"), "--open")
+                Verb(at, "2here", T("Αποσυμπίεση εδώ", "Extract here"), "--extract")
+                Verb(at, "3to", T("Αποσυμπίεση σε…", "Extract to…"), "--extract-to")
+                Packing(at, True)
             Next
             For Each place In {"*", "Directory"}
-                For i = 0 To Math.Min(8, Quick.Count) - 1
-                    Dim p = QuickParts(Quick(i))
-                    Verb(Classes & place, Own & "5pack" & i, T("Συμπίεση σε ", "Compress to ") & QuickName(Quick(i)), "--pack " & p.Id & ":" & p.Level, True)
-                Next
-                Verb(Classes & place, Own & "9ask", T("Συμπίεση με επιλογές…", "Compress with options…"), "--add", True)
+                Top(Classes & place) : Packing(Classes & place, False)
             Next
         End If
         SHChangeNotify(&H8000000, 0, IntPtr.Zero, IntPtr.Zero)

@@ -49,8 +49,8 @@ Public Class ArchivePage
                                                                                                                                                                                                                    End Sub), (T("Νέο άδειο φάκελο…", "A new empty folder…"), AddressOf NewFolder)).Show(_add, 0, _add.Height))
         _del = New Btn(T("Διαγραφή", "Delete"), "trash", Look.Plain, AddressOf Delete)
         Dim more As Btn = Nothing
-        more = New Btn(T("Άλλα", "More"), "more", Look.Plain, Sub() MenuLook.Make((T("Μετονομασία…  F2", "Rename…  F2"), If(Editable() AndAlso _g.Chosen.Count = 1, CType(AddressOf Rename, Action), Nothing)), ("-", Nothing),
-                                                                                  (T("Πληροφορίες", "Details"), AddressOf Info), (T("Έλεγχος γνησιότητας (MD5, SHA…)", "Checksums (MD5, SHA…)"), Sub() ToolsPage.ShowHash(main, _a.SourcePath)), (T("Ο φάκελός του", "Show in folder"), Sub() Shell.Reveal(_a.SourcePath))).Show(more, 0, more.Height))
+        more = New Btn(T("Άλλα", "More"), "more", Look.Plain, Sub() MenuLook.Make(Renaming("  F2", True).Concat({
+                                                                                  (T("Πληροφορίες", "Details"), CType(AddressOf Info, Action)), (T("Έλεγχος γνησιότητας (MD5, SHA…)", "Checksums (MD5, SHA…)"), CType(Sub() ToolsPage.ShowHash(main, _a.SourcePath), Action)), (T("Ο φάκελός του", "Show in folder"), CType(Sub() Shell.Reveal(_a.SourcePath), Action))}).ToArray()).Show(more, 0, more.Height))
         Row(SizeType.AutoSize).Controls.Add(Line(_add, _del, New Btn(T("Έλεγχος", "Test"), "check", Look.Plain, AddressOf Test), New Btn(T("Μετατροπή", "Convert"), "swap", Look.Plain, Sub() main.ConvertFiles({_a.SourcePath})), more))
 
         Dim path1 As New TableLayoutPanel With {.Dock = DockStyle.Fill, .AutoSize = True, .ColumnCount = 2, .Margin = New Padding(0, 0, 0, 6)}
@@ -133,7 +133,7 @@ Public Class ArchivePage
         Next
         _name.Text = _a.Name
         Dim total = _a.Info.TotalSize, size = _a.Info.PhysicalSize
-        _facts.Text = _a.Info.Type.ToUpperInvariant() & "  ·  " & Fmt.Files(_a.Info.FileCount) & "  ·  " & Fmt.Size(total) & If(size > 0 AndAlso size < total, T(" σε ", " in ") & Fmt.Size(size) & " (−" & CInt(Math.Floor(100 - size * 100.0 / total)) & "%)", "") &
+        _facts.Text = _a.Info.Type.ToUpperInvariant() & If(_a.IsOmni, T(" (δοκιμαστικό)", " (experimental)"), "") & "  ·  " & Fmt.Files(_a.Info.FileCount) & "  ·  " & Fmt.Size(total) & If(size > 0 AndAlso size < total, T(" σε ", " in ") & Fmt.Size(size) & " (−" & CInt(Math.Floor(100 - size * 100.0 / total)) & "%)", "") &
             If(_a.Info.AnyEncrypted, "  ·  " & T("με κωδικό", "with password"), "") & If(_outer.Count > 0, "  ·  " & T("μέσα στο ", "inside ") & _outer.Peek().Archive.Name, "")
         If FindNode(_at) Is Nothing Then _at = ""
         Fill()
@@ -269,14 +269,21 @@ Public Class ArchivePage
                 e.Handled = True
                 If _at <> "" Then GoTo1(If(_at.Contains("\"c), _at.Substring(0, _at.LastIndexOf("\"c)), "")) Else If _outer.Count > 0 Then BackTo(_outer.Peek().Archive)
             Case Keys.Delete : If _del.Enabled Then BeginInvoke(Sub() Delete())
-            Case Keys.F2 : If Editable() AndAlso Picked().Count = 1 Then BeginInvoke(Sub() Rename())
+            Case Keys.F2 : If _a IsNot Nothing AndAlso _a.CanRename AndAlso Picked().Count = 1 Then BeginInvoke(Sub() Rename())
             Case Keys.F : If e.Control Then _find.Focus()
         End Select
     End Sub
+    ''' <summary>The line "Rename", left out where the format can't do it.</summary>
+    Private Function Renaming(key As String, separate As Boolean) As IEnumerable(Of (String, Action))
+        If _a IsNot Nothing AndAlso _a.IsOmni Then Return Array.Empty(Of (String, Action))()
+        Dim l As New List(Of (String, Action)) From {(T("Μετονομασία…", "Rename…") & key, If(Editable() AndAlso _g.Chosen.Count = 1, CType(AddressOf Rename, Action), Nothing))}
+        If separate Then l.Add(("-", Nothing))
+        Return l
+    End Function
     Private Sub RowMenu()
         Dim one = Picked().Count = 1, edit = Editable()
-        MenuLook.Make((T("Άνοιγμα", "Open"), If(one, CType(Sub() OpenNode(Picked()(0)), Action), Nothing)), (T("Αποσυμπίεση", "Extract"), AddressOf ExtractSome), ("-", Nothing),
-                      (T("Μετονομασία…", "Rename…"), If(one AndAlso edit, CType(AddressOf Rename, Action), Nothing)), (T("Διαγραφή", "Delete"), If(edit, CType(AddressOf Delete, Action), Nothing))).Show(Cursor.Position)
+        Dim top As (String, Action)() = {(T("Άνοιγμα", "Open"), If(one, CType(Sub() OpenNode(Picked()(0)), Action), Nothing)), (T("Αποσυμπίεση", "Extract"), CType(AddressOf ExtractSome, Action)), ("-", Nothing)}
+        MenuLook.Make(top.Concat(Renaming("", False)).Append((T("Διαγραφή", "Delete"), If(edit, CType(AddressOf Delete, Action), Nothing))).ToArray()).Show(Cursor.Position)
     End Sub
 
     ' ---------------------------------------------------------------- taking out
@@ -406,7 +413,8 @@ Public Class ArchivePage
     Private Sub Delete()
         Dim p = Picked()
         If p.Count = 0 OrElse Not Notice.Ask(Main, If(p.Count = 1, T("Διαγραφή του ", "Delete ") & p(0).Name & T(";", "?"), T("Διαγραφή ", "Delete ") & p.Count & T(" επιλεγμένων;", " selected items?")),
-                                             If(p.Count = 1 AndAlso Not p(0).IsDir, T("Θα φύγει από το ", "It will be removed from "), T("Θα φύγουν από το ", "They will be removed from ")) & _a.Name & T(" χωρίς επιστροφή.", " and can't come back."), T("Διαγραφή", "Delete"), True) Then Return
+                                             If(p.Count = 1 AndAlso Not p(0).IsDir, T("Θα φύγει από το ", "It will be removed from "), T("Θα φύγουν από το ", "They will be removed from ")) & _a.Name & T(" χωρίς επιστροφή.", " and can't come back.") &
+                                             If(_a.IsOmni, vbCrLf & vbCrLf & T("Σε αρχείο solid τα δεδομένα τους μπορεί να μείνουν μέσα μέχρι να ξαναφτιαχτεί το αρχείο, οπότε ίσως δεν μικρύνει.", "In a solid archive their data may stay inside until the archive is made again, so it may not get smaller."), ""), T("Διαγραφή", "Delete"), True) Then Return
         Change(T("Διαγραφή", "Deleting"), Sub(w) _a.Delete(w, p.Select(Function(n) n.Path).ToList()))
     End Sub
     Private Sub Test()
@@ -416,6 +424,8 @@ Public Class ArchivePage
         Dim i = _a.Info, methods = i.Items.Where(Function(x) Not x.IsDir AndAlso x.Method <> "").Select(Function(x) x.Method).Distinct().Take(4).ToList()
         Dim lines As New List(Of String) From {T("Είδος: ", "Type: ") & i.Type.ToUpperInvariant() & If(i.Solid, " (solid)", ""), T("Αρχεία: ", "Files: ") & i.FileCount.ToString("N0", Fmt.Culture) & T(", φάκελοι: ", ", folders: ") & Below(_root).Where(Function(n) n.IsDir).Count().ToString("N0", Fmt.Culture),
             T("Μέγεθος: ", "Size: ") & Fmt.Size(i.TotalSize) & T(", συμπιεσμένο: ", ", packed: ") & Fmt.Size(i.PhysicalSize)}
+        If i.Recovery > 0 Then lines.Add("Recovery record: " & i.Recovery & "%")
+        If _a.IsOmni Then lines.Add(vbCrLf & Omni.Warning())
         If methods.Count > 0 Then lines.Add(T("Μέθοδος: ", "Method: ") & String.Join(", ", methods))
         If i.AnyEncrypted Then lines.Add(If(_a.HiddenNames, T("Κλειδωμένο, και τα ονόματα", "Locked, names too"), T("Κλειδωμένο με κωδικό", "Locked with a password")))
         If _a.LockedWhy <> "" Then lines.Add("" & vbCrLf & _a.LockedWhy)

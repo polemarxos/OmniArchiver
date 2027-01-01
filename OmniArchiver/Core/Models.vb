@@ -34,6 +34,8 @@ Public Class ArcInfo
     Public Property Solid As Boolean
     Public Property Comment As String = ""
     Public Property IsVolume As Boolean
+    ''' <summary>.omni: size of the recovery record in percent.</summary>
+    Public Property Recovery As Integer
     Public Property PhysicalSize As Long
     Public ReadOnly Property AnyEncrypted As Boolean
         Get
@@ -82,6 +84,8 @@ Public Class Work
     ''' <summary>Things that did not go perfectly but did not stop the job.</summary>
     Public ReadOnly Property Warnings As New List(Of String)
     Public Property LowPriority As Boolean
+    ''' <summary>False while a part works that can't stop for a while.</summary>
+    Public Property CanPause As Boolean = True
 
     ''' <summary>Asks for a password: (archive name, was the last one wrong) → the password, or Nothing for cancel.</summary>
     Public Property AskPassword As Func(Of String, Boolean, String)

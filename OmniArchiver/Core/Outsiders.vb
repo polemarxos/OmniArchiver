@@ -6,11 +6,11 @@ Public Class WrongPasswordException
     Inherits Exception
 End Class
 
-''' <summary>Where the helper programs are: tools\7zip, tools\arc, tools\zpaq, tools\pea, tools\paq.</summary>
+''' <summary>Where the helper programs are: tools\7zip, tools\arc, tools\zpaq, tools\pea, tools\paq, tools\omni.</summary>
 Public Module Toolbox
     Public Property Root As String = ""
     Public Function Tool(name As String) As String
-        Dim rel = If(name = "arc", "arc\Arc.exe", If(name = "zpaq", "zpaq\zpaq64.exe", If(name = "pea", "pea\pea.exe", If(name = "lpaq8", "paq\lpaq8.exe", "paq\paq8o.exe"))))
+        Dim rel = If(name = "omni", "omni\engine.dll", If(name = "arc", "arc\Arc.exe", If(name = "zpaq", "zpaq\zpaq64.exe", If(name = "pea", "pea\pea.exe", If(name = "lpaq8", "paq\lpaq8.exe", "paq\paq8o.exe")))))
         Return Path.Combine(Root, rel.Replace("\"c, Path.DirectorySeparatorChar))
     End Function
     Public Function Has(name As String) As Boolean
@@ -41,6 +41,7 @@ Public MustInherit Class Outsider
         Dim ext = Path.GetExtension(file).ToLowerInvariant(), head(7) As Byte
         Using s = New FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : s.ReadAtLeast(head, 8, False) : End Using
         Dim start = Text.Encoding.Latin1.GetString(head)
+        If ext = Omni.Ending OrElse start.StartsWith("OMNI", StringComparison.Ordinal) Then Return New OmniOutsider()
         If ext = ".ace" Then Return New AceOutsider()
         If start.StartsWith("ArC" & ChrW(1), StringComparison.Ordinal) OrElse ext = ".arc" OrElse ext = ".wrc" Then Return New ArcOutsider()
         If start.StartsWith("7kSt", StringComparison.Ordinal) OrElse start.StartsWith("zPQ", StringComparison.Ordinal) OrElse ext = ".zpaq" Then Return New ZpaqOutsider()

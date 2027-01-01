@@ -10,6 +10,11 @@ Public Class PackFormat
     Public Property HideNames As Boolean
     Public Property Volumes As Boolean
     Public Property Levels As Boolean = True
+    ''' <summary>Nothing = the usual five.</summary>
+    Public Property LevelNames As String()
+    Public Property StartLevel As Integer = 4
+    ''' <summary>A password always hides the names too.</summary>
+    Public Property AlwaysHides As Boolean
 End Class
 
 Public Module Formats
@@ -28,6 +33,7 @@ Public Module Formats
             New PackFormat With {.Id = "tar.br", .Ext = ".tar.br", .Name = "TAR.BR", .About = T("Συμπίεση Brotli", "Brotli compression")},
             New PackFormat With {.Id = "tar", .Ext = ".tar", .Name = "TAR", .About = T("Όλα σε ένα αρχείο, χωρίς συμπίεση", "Everything in one file, no compression"), .Levels = False},
             New PackFormat With {.Id = "wim", .Ext = ".wim", .Name = "WIM", .About = T("Εικόνα των Windows, χωρίς συμπίεση", "Windows image, no compression"), .Levels = False}}
+        If Toolbox.Has("omni") Then l.Insert(3, New PackFormat With {.Id = "omni", .Ext = Omni.Ending, .Name = "OMNI", .About = T("Δοκιμαστικό. Η μηχανή του OmniArchiver", "Experimental. OmniArchiver's own engine"), .Password = True, .HideNames = True, .AlwaysHides = True, .LevelNames = Omni.LevelNames(), .StartLevel = 1})
         If RarExe <> "" Then l.Insert(3, New PackFormat With {.Id = "rar", .Ext = ".rar", .Name = "RAR", .About = T("Με το WinRAR του υπολογιστή", "With this computer's WinRAR"), .Password = True, .HideNames = True, .Volumes = True})
         If Toolbox.Has("zpaq") Then l.Add(New PackFormat With {.Id = "zpaq", .Ext = ".zpaq", .Name = "ZPAQ", .About = T("Πολύ μικρό και πολύ αργό, για αντίγραφα ασφαλείας", "Very small and very slow, for backups"), .Password = True})
         If Toolbox.Has("arc") Then l.Add(New PackFormat With {.Id = "arc", .Ext = ".arc", .Name = "ARC", .About = T("FreeArc: μικρό και γρήγορο", "FreeArc: small and fast"), .Password = True, .HideNames = True})
@@ -46,12 +52,12 @@ Public Module Formats
     Private ReadOnly TarEnds As String() = {".tar.gz", ".tgz", ".tpz", ".tar.bz2", ".tbz2", ".tbz", ".tb2", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.lzma", ".tlz", ".tar.z", ".taz", ".tar.lz", ".tar.lpaq8", ".tar.paq8o", ".tar.br", ".tbr", ".cpgz"}
 
     Private ReadOnly Archives As New HashSet(Of String)((
-        ".ace .arc .wrc .zpaq .pea .paq8o .lpaq8 .paq8f .paq8jd .paq8l .lpaq1 .lpaq5 .zip .7z .rar .zipx .cbz .cbr .cb7 .cbt .tar .gz .tgz .tpz .bz2 .bz .tbz .tbz2 .tb2 .xz .txz .zst .tzst .lzma .tlz .lz .z .taz .br .tbr " &
+        ".omni .ace .arc .wrc .zpaq .pea .paq8o .lpaq8 .paq8f .paq8jd .paq8l .lpaq1 .lpaq5 .zip .7z .rar .zipx .cbz .cbr .cb7 .cbt .tar .gz .tgz .tpz .bz2 .bz .tbz .tbz2 .tb2 .xz .txz .zst .tzst .lzma .tlz .lz .z .taz .br .tbr " &
         ".arj .cab .cpio .cpgz .lzh .lha .wim .swm .esd .iso .udf .img .ima .dmg .hfs .hfsx .vhd .vhdx .vmdk .vdi .qcow .qcow2 .squashfs .cramfs .ext4 .fat .ntfs .apfs " &
         ".deb .rpm .xar .pkg .xip .ar .msi .msp .chm .jar .war .ear .apk .xapk .apks .aab .ipa .appx .msix .appxbundle .msixbundle .nupkg .vsix .whl .crx .xpi .appimage .snap .pk3 .pk4 .001 .z01 .r00").Split(" "c), StringComparer.OrdinalIgnoreCase)
 
     ''' <summary>Offered to Windows as "opens with this program". Not the ones that are something else to Windows (.iso, .msi, .apk…).</summary>
-    Public ReadOnly Associated As String() = {".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz", ".zst", ".tzst", ".br", ".lzma", ".lz", ".z", ".arj", ".cab", ".cpio", ".lzh", ".lha", ".wim", ".zipx", ".001", ".deb", ".rpm", ".ace", ".arc", ".zpaq", ".pea", ".lpaq8", ".paq8o"}
+    Public ReadOnly Associated As String() = {".zip", ".7z", ".omni", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz", ".zst", ".tzst", ".br", ".lzma", ".lz", ".z", ".arj", ".cab", ".cpio", ".lzh", ".lha", ".wim", ".zipx", ".001", ".deb", ".rpm", ".ace", ".arc", ".zpaq", ".pea", ".lpaq8", ".paq8o"}
 
     Public Function IsArchive(file As String) As Boolean
         Dim name = Path.GetFileName(file)

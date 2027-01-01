@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- New format .omni, made by OmniArchiver's own engine. It is experimental: the format may still change, so don't keep files you need only in .omni
+- .omni: four levels, solid on or off, password that hides the names too, recovery record, number of cores
+- .omni archives open like the others: search, extract all or some, drag out, add, delete, test, convert. No rename and no pause yet
+- Tools: repair a damaged .omni that has a recovery record
+- Right click: all the commands are now under one line, "OmniArchiver", and open to the right
+
 ## 1.2.0
 
 - Setup asks who it is for (only you or everyone on the computer) and in which folder to install

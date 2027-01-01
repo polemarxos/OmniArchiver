@@ -49,8 +49,8 @@ greek.Menu=Εντολές στο δεξί κλικ (συμπίεση σε 7z Ult
 english.Menu=Commands in the right-click menu (compress to 7z Ultra, extract here, open…)
 greek.Full=Windows 11: οι εντολές με ένα δεξί κλικ (φέρνει το παλιό, πλήρες μενού των Windows)
 english.Full=Windows 11: the commands with one right click (brings back Windows' old, full menu)
-greek.Open=Να ανοίγει τα zip, rar, 7z… με διπλό κλικ
-english.Open=Open zip, rar, 7z… with a double click
+greek.Open=Να ανοίγει τα zip, rar, 7z, omni… με διπλό κλικ
+english.Open=Open zip, rar, 7z, omni… with a double click
 
 [Tasks]
 Name: "menu"; Description: "{cm:Menu}"; GroupDescription: "{cm:InWindows}"
@@ -86,6 +86,7 @@ Type: files; Name: "{app}\OmniArchiver.exe.old"
 ; only our own folders: {app} may be a folder the user has chosen
 Type: filesandordirs; Name: "{app}\tools\7zip"
 Type: filesandordirs; Name: "{app}\tools\arc"
+Type: filesandordirs; Name: "{app}\tools\omni"
 Type: filesandordirs; Name: "{app}\tools\paq"
 Type: filesandordirs; Name: "{app}\tools\pea"
 Type: filesandordirs; Name: "{app}\tools\zpaq"

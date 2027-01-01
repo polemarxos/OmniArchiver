@@ -107,7 +107,11 @@ Public Module Updater
                 Dim target = Path.Combine(AppContext.BaseDirectory, Path.GetRelativePath(Fresh, f))
                 If target.Equals(exe, StringComparison.OrdinalIgnoreCase) Then Continue For
                 Directory.CreateDirectory(Path.GetDirectoryName(target))
-                File.Move(f, target, True)
+                Try
+                    File.Move(f, target, True)
+                Catch ex As Exception When File.Exists(target) AndAlso (TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException)
+                    File.Move(target, target & ".old", True) : File.Move(f, target) ' the engine of .omni is part of this program while it runs
+                End Try
             Next
             File.Move(exe, exe & ".old", True)
             File.Move(Path.Combine(Fresh, ExeName), exe)
@@ -120,6 +124,7 @@ Public Module Updater
         Try
             If File.Exists(Environment.ProcessPath & ".old") Then File.Delete(Environment.ProcessPath & ".old")
             If Directory.Exists(Fresh) Then Directory.Delete(Fresh, True)
+            If File.Exists(Toolbox.Tool("omni") & ".old") Then File.Delete(Toolbox.Tool("omni") & ".old")
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
         End Try
     End Sub

@@ -33,7 +33,7 @@ Public Module Program
         Seven.Exe = Path.Combine(AppContext.BaseDirectory, "tools", "7zip", "7z.exe")
         Toolbox.Root = Path.Combine(AppContext.BaseDirectory, "tools")
         Formats.RarExe = FindRar()
-        Shell.Quick = prefs.Quick
+        Shell.Quick = prefs.Quick : prefs.ForOmni()
         ProgressForm.LowPriority = prefs.LowPriority
 
         ' for the installer: menu and double click on or off

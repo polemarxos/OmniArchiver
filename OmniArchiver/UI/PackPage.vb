@@ -12,6 +12,14 @@ Public Class PackPage
     Private ReadOnly _more As Btn
     Private ReadOnly _about As Label = Theme.Txt(" ", 9.0F, c:=Theme.Muted)
     Private ReadOnly _level As Steps
+    Private ReadOnly _warn As Label = Theme.Txt("", 9.0F, c:=Theme.Orange), _levelNote As Label = Theme.Txt("", 9.0F, c:=Theme.Muted)
+    Private Shared ReadOnly Records As Integer() = {0, 1, 2, 3, 5, 10, 15, 20, 30, 50, 100}
+    Private ReadOnly _solid As ComboBox = Theme.Combo({T("Όχι, το καθένα μόνο του", "No, each by itself"), T("Ναι", "Yes"), T("Ναι, μεγαλύτερα μπλοκ", "Yes, larger blocks")}, 1, 190)
+    Private ReadOnly _record As ComboBox = Theme.Combo(Records.Select(Function(n) If(n = 0, T("Όχι", "No"), n & "%" & If(n = 5, T("  (προτείνεται)", "  (suggested)"), ""))), 0, 190)
+    Private ReadOnly _cores As ComboBox = Theme.Combo({T("Όλοι", "All")}.Concat(Enumerable.Range(1, Math.Min(64, Environment.ProcessorCount)).Select(Function(n) n.ToString())), 0, 190)
+    ''' <summary>Only for .omni, and only for the other formats.</summary>
+    Private ReadOnly _forOmni As New List(Of Control), _forOthers As New List(Of Control)
+    Private _usual As Integer, _own As Integer
     Private ReadOnly _pass As TextBox = Theme.Box(226)
     Private ReadOnly _hide As CheckBox = Theme.Tick(T("Να μη φαίνονται ούτε τα ονόματα", "Hide the names too"), True)
     Private ReadOnly _key As Btn
@@ -25,6 +33,11 @@ Public Class PackPage
 
     Public Shared Function LevelNames() As String()
         Return {T("Χωρίς συμπίεση", "No compression"), T("Γρήγορη", "Fast"), T("Κανονική", "Normal"), T("Μεγάλη", "High"), T("Μέγιστη (Ultra), πιο αργή", "Highest (Ultra), slower")}
+    End Function
+
+    ''' <summary>What to know before choosing this format and level, "" = nothing special.</summary>
+    Public Shared Function Note(f As PackFormat, level As Integer) As String
+        Return If(f.Id = "omni", Omni.LevelNote(level) & vbCrLf & Omni.Warning(), "")
     End Function
 
     ''' <summary>"50 MB", "1,5 gb", "700" (MB). 0 = not understood.</summary>
@@ -61,16 +74,20 @@ Public Class PackPage
                    End Sub
         head(T("Είδος", "Format"))
         Dim kinds As New FlowLayoutPanel With {.AutoSize = True, .WrapContents = False, .Margin = New Padding(0, 0, 0, 4)}
-        For Each id In {"zip", "7z", "sfx"}
+        For Each id In Front().ToList()
             Dim value = id, b As New Btn(Formats.ById(id).Name, "", Look.Plain, Sub() Choose(value)) With {.Tag = id, .Margin = New Padding(0, 0, 6, 0)}
             _kinds.Add(b) : kinds.Controls.Add(b)
         Next
         _more = New Btn(T("Άλλα", "Others"), "down", Look.Plain) With {.Margin = New Padding(0)}
-        AddHandler _more.Click, Sub() MenuLook.Make(Formats.Creatable().Where(Function(f) Not {"zip", "7z", "sfx"}.Contains(f.Id)).Select(Function(f) (f.Name & "   " & f.About, CType(Sub() Choose(f.Id), Action))).ToArray()).Show(_more, 0, _more.Height)
+        AddHandler _more.Click, Sub() MenuLook.Make(Formats.Creatable().Where(Function(f) Not Front().Contains(f.Id)).Select(Function(f) (f.Name & "   " & f.About, CType(Sub() Choose(f.Id), Action))).ToArray()).Show(_more, 0, _more.Height)
         kinds.Controls.Add(_more) : right.Controls.Add(kinds) : right.Controls.Add(_about)
+        _warn.MaximumSize = New Size(312, 0) : _warn.Text = Omni.Warning() : right.Controls.Add(_warn) : _forOmni.Add(_warn)
         head(T("Πόσο να συμπιεστεί", "How much compression"))
-        _level = New Steps(LevelNames(), main.Prefs.Level) With {.Width = 310, .Margin = New Padding(0, 0, 0, 4)}
+        _usual = main.Prefs.Level : _own = main.Prefs.OmniLevel
+        _level = New Steps(LevelNames(), _usual) With {.Width = 310, .Margin = New Padding(0, 0, 0, 4)}
+        AddHandler _level.Changed, Sub() _levelNote.Text = Omni.LevelNote(_level.Value)
         right.Controls.Add(_level)
+        _levelNote.MaximumSize = New Size(312, 0) : _levelNote.Margin = New Padding(0, 0, 0, 2) : right.Controls.Add(_levelNote) : _forOmni.Add(_levelNote)
         head(T("Κωδικός (αν θέλεις)", "Password (optional)"))
         _pass.UseSystemPasswordChar = True : _pass.AccessibleName = T("Κωδικός", "Password") : _pass.Margin = New Padding(0, 3, 4, 0) : _pass.MaxLength = 200
         Dim eye As Btn = Nothing
@@ -87,7 +104,19 @@ Public Class PackPage
         right.Controls.Add(_hide)
         _key = New Btn(T("Μαζί και αρχείο-κλειδί…", "Also a key file…"), "key", Look.Ghost, AddressOf KeyFile) With {.Margin = New Padding(0, 0, 0, 4)}
         right.Controls.Add(_key)
-        head(T("Σε κομμάτια;", "In pieces?")) : right.Controls.Add(_split)
+        head(T("Σε κομμάτια;", "In pieces?")) : _forOthers.Add(right.Controls(right.Controls.Count - 1)) : right.Controls.Add(_split) : _forOthers.Add(_split)
+        Dim saved = main.Prefs
+        _solid.SelectedIndex = Math.Max(0, Math.Min(2, saved.OmniSolid)) : _record.SelectedIndex = Math.Max(0, Array.IndexOf(Records, saved.OmniRecovery)) : _cores.SelectedIndex = Math.Max(0, Math.Min(_cores.Items.Count - 1, saved.OmniThreads))
+        For Each x In {(T("Μαζί τα όμοια (solid)", "Alike together (solid)"), _solid, T("Μικρότερο αρχείο. Χωρίς solid, ένα μόνο αρχείο βγαίνει αμέσως και μια ζημιά χτυπάει λιγότερα.", "A smaller archive. Without solid a single file comes out at once, and damage hits fewer files.")),
+                       (T("Recovery record", "Recovery record"), _record, T("Επιπλέον χώρος για να επισκευάζεται το αρχείο αν χαλάσει. Το 5% διορθώνει ζημιά ως περίπου 5%.", "Extra room so that the archive can be repaired if it gets damaged. 5% repairs damage up to about 5%.")),
+                       (T("Πυρήνες", "Cores"), _cores, T("Λιγότεροι πυρήνες: πιο αργά, αλλά με λιγότερη μνήμη.", "Fewer cores: slower, but with less memory."))}
+            Dim l = Theme.Txt(x.Item1), box = x.Item2
+            l.AutoSize = False : l.Size = New Size(124, 30) : l.TextAlign = ContentAlignment.MiddleLeft : l.Margin = New Padding(0) : l.AutoEllipsis = True
+            box.Margin = New Padding(0, 2, 0, 0) : box.AccessibleName = x.Item1
+            Dim row1 = Line(l, box)
+            row1.Margin = New Padding(0, 0, 0, 2) : right.Controls.Add(row1) : _forOmni.Add(row1)
+            Hints.SetToolTip(l, x.Item3) : Hints.SetToolTip(box, x.Item3)
+        Next
         head(T("Ακόμη", "Also")) : right.Controls.Add(_each) : right.Controls.Add(_test) : right.Controls.Add(_bin)
         two.Controls.Add(right, 1, 0)
         Row(SizeType.Percent, 100).Controls.Add(two)
@@ -179,25 +208,36 @@ Public Class PackPage
         End If
         _busy = False
     End Sub
+    ''' <summary>The formats with a button of their own; the rest are under "Others".</summary>
+    Private Shared Function Front() As String()
+        Return If(Toolbox.Has("omni"), {"zip", "7z", "omni", "sfx"}, {"zip", "7z", "sfx"})
+    End Function
+    Private ReadOnly Hints As New ToolTip()
+
     Private Function FreeName(folder As String, name As String) As String
         Dim ext = Formats.ById(_id).Ext, p = Path.GetFileName(Formats.Free(folder, name, ext))
         Return p.Substring(0, p.Length - ext.Length)
     End Function
 
-    Private Sub Choose(id As String)
-        Dim f = Formats.ById(id)
+    Friend Sub Choose(id As String)
+        Dim f = Formats.ById(id), omni1 = f.Id = "omni"
+        If _id = "omni" Then _own = _level.Value Else _usual = _level.Value
         _id = f.Id
+        _level.SetNames(If(f.LevelNames, LevelNames()), If(omni1, _own, _usual))
+        For Each c In _forOmni : c.Visible = omni1 : Next
+        For Each c In _forOthers : c.Visible = Not omni1 : Next
         For Each b In _kinds : b.Chosen = CStr(b.Tag) = _id : Next
         Dim other = Not _kinds.Any(Function(b) b.Chosen)
         _more.Chosen = other : _more.Text = If(other, f.Name, T("Άλλα", "Others"))
-        _about.Text = f.About
+        _about.Text = If(omni1, T("Η μηχανή συμπίεσης του OmniArchiver", "OmniArchiver's own engine"), f.About)
         Suggest() : Fresh()
     End Sub
 
     Private Sub Fresh()
         Dim f = Formats.ById(_id)
         _level.Enabled = f.Levels
-        _pass.Enabled = f.Password : _key.Enabled = f.Password : _hide.Visible = f.HideNames AndAlso (_pass.Text <> "" OrElse _keyFile <> "")
+        _pass.Enabled = f.Password : _key.Enabled = f.Password : _hide.Visible = f.HideNames AndAlso (_pass.Text <> "" OrElse _keyFile <> "") : _hide.Enabled = Not f.AlwaysHides
+        If f.AlwaysHides Then _hide.Checked = True
         _split.Enabled = f.Volumes
         _ext.Text = f.Ext : _name.Enabled = Not _each.Checked
         If _g.RowCount <> _files.Count Then _g.RowCount = _files.Count : _g.ClearSelection()
@@ -227,7 +267,7 @@ Public Class PackPage
         If name.EndsWith(f.Ext, StringComparison.OrdinalIgnoreCase) Then name = name.Substring(0, name.Length - f.Ext.Length)
         If Not Path.IsPathFullyQualified(folder) Then Notice.Show(Main, T("Διάλεξε πού θα μπει", "Choose where to put it"), T("Γράψε φάκελο κάτω ή πάτησε «…».", "Type a folder below or press ""…"".")) : Return
         If Not _each.Checked AndAlso (name = "" OrElse name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) Then Notice.Show(Main, T("Το όνομα δεν γίνεται", "The name is not possible"), T("Γράψε ένα όνομα χωρίς \ / : * ? "" < > |", "Type a name without \ / : * ? "" < > |")) : Return
-        Dim q As New PackRequest With {.Sources = _files.Select(Function(x) x.Path).ToList(), .FormatId = _id, .Level = _level.Value, .HideNames = _hide.Checked, .Separate = _each.Checked, .Test = _test.Checked, .RemoveSources = _bin.Checked,
+        Dim q As New PackRequest With {.Sources = _files.Select(Function(x) x.Path).ToList(), .FormatId = _id, .Level = _level.Value, .Solid = _solid.SelectedIndex, .Recovery = Records(_record.SelectedIndex), .Threads = _cores.SelectedIndex, .HideNames = _hide.Checked, .Separate = _each.Checked, .Test = _test.Checked, .RemoveSources = _bin.Checked,
             .Target = Path.Combine(folder, name & f.Ext), .VolumeBytes = If(f.Volumes, {0L, 25L << 20, 100L << 20, 700L << 20, (4L << 30) - 1, _custom}(_split.SelectedIndex), 0)}
         If f.Password Then
             Try
@@ -237,7 +277,14 @@ Public Class PackPage
             End Try
         End If
         If Not q.Separate AndAlso File.Exists(q.Target) AndAlso Not Notice.Ask(Main, T("Υπάρχει ήδη το ", "Already there: ") & Path.GetFileName(q.Target), T("Το παλιό θα πάει στον Κάδο Ανακύκλωσης.", "The old one goes to the Recycle Bin."), T("Αντικατάσταση", "Replace"), True) Then Return
-        Main.Prefs.FormatId = _id : Main.Prefs.Level = _level.Value : Main.Prefs.Save()
+        Dim s = Main.Prefs
+        s.FormatId = _id
+        If _id = "omni" Then
+            s.OmniLevel = q.Level : s.OmniSolid = q.Solid : s.OmniRecovery = q.Recovery : s.OmniThreads = q.Threads : s.ForOmni()
+        Else
+            s.Level = q.Level
+        End If
+        s.Save()
         If Main.Pack(q) Then Clear()
     End Sub
 End Class

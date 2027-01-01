@@ -9,6 +9,11 @@ Public Class Settings
     Public Property Looks As String = ""
     Public Property FormatId As String = "7z"
     Public Property Level As Integer = 4
+    ''' <summary>.omni has its own four levels and its own choices.</summary>
+    Public Property OmniLevel As Integer = 1
+    Public Property OmniSolid As Integer = 1
+    Public Property OmniRecovery As Integer
+    Public Property OmniThreads As Integer
     Public Property OpenFolder As Boolean = True
     Public Property LowPriority As Boolean
     Public Property CheckUpdates As Boolean = True
@@ -35,6 +40,11 @@ Public Class Settings
         End Try
         Return New Settings()
     End Function
+
+    ''' <summary>Files added to an .omni archive are packed the way the last one was made.</summary>
+    Public Sub ForOmni()
+        Omni.AddLevel = OmniLevel : Omni.AddSolid = OmniSolid : Omni.Threads = OmniThreads
+    End Sub
 
     Public Sub Save()
         If Not Persist Then Return

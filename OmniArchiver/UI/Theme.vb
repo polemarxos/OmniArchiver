@@ -148,6 +148,7 @@ Public Module Glyph
                 Case "twins" : g.DrawRectangle(p, 4, 4, 11, 12) : Ln(g, p, 18, 8, 20, 8, 20, 20, 9, 20, 9, 18.5)
                 Case "fire" : g.DrawBezier(p, 12, 3, 13, 8, 19, 10, 18, 15.5F) : g.DrawBezier(p, 18, 15.5F, 17, 21, 7, 21, 6, 15.5F) : g.DrawBezier(p, 6, 15.5F, 5.5F, 12, 8, 11, 8.5F, 8) : g.DrawBezier(p, 8.5F, 8, 11, 9, 11.5F, 6, 12, 3)
                 Case "copy" : g.DrawRectangle(p, 8, 8, 12, 12) : Ln(g, p, 16, 8, 16, 4, 4, 4, 4, 16, 8, 16)
+                Case "mend" : Ln(g, p, 4.5, 13, 4.5, 5, 12, 3, 19.5, 5, 19.5, 13) : g.DrawBezier(p, 4.5F, 13, 5, 17, 9, 19.5F, 12, 21) : g.DrawBezier(p, 12, 21, 15, 19.5F, 19, 17, 19.5F, 13) : Ln(g, p, 12, 7.5, 12, 15.5) : Ln(g, p, 8, 11.5, 16, 11.5)
                 Case "x" : Ln(g, p, 6, 6, 18, 18) : Ln(g, p, 18, 6, 6, 18)
                 Case "down" : Ln(g, p, 6, 9, 12, 15, 18, 9)
                 Case "info" : g.DrawEllipse(p, 3.5F, 3.5F, 17, 17) : Ln(g, p, 12, 11, 12, 16.5) : g.FillEllipse(b, 10.8F, 6.6F, 2.4F, 2.4F)
@@ -327,7 +328,7 @@ End Class
 Public Class Steps
     Inherits Control
     Private _v As Integer
-    Private ReadOnly _names As String()
+    Private _names As String()
     Public Event Changed()
     Public Sub New(names As String(), value As Integer)
         SetStyle(ControlStyles.AllPaintingInWmPaint Or ControlStyles.UserPaint Or ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw Or ControlStyles.Selectable, True)
@@ -344,6 +345,10 @@ Public Class Steps
             _v = value : AccessibleDescription = _names(value) : Invalidate() : RaiseEvent Changed()
         End Set
     End Property
+    ''' <summary>Other steps, for a format with levels of its own.</summary>
+    Public Sub SetNames(names As String(), value As Integer)
+        _names = names : _v = Math.Max(0, Math.Min(names.Length - 1, value)) : AccessibleDescription = _names(_v) : Invalidate() : RaiseEvent Changed()
+    End Sub
     Protected Overrides Function IsInputKey(k As Keys) As Boolean
         Return k = Keys.Left OrElse k = Keys.Right OrElse MyBase.IsInputKey(k)
     End Function

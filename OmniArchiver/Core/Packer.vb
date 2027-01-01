@@ -15,6 +15,12 @@ Public Class PackRequest
     ''' <summary>One archive for each file or folder.</summary>
     Public Property Separate As Boolean
     Public Property Test As Boolean
+    ''' <summary>.omni: 0 = every file by itself, 1 = alike files together, 2 = the same in the largest blocks.</summary>
+    Public Property Solid As Integer = 1
+    ''' <summary>.omni: recovery record in percent, 0 = none.</summary>
+    Public Property Recovery As Integer
+    ''' <summary>.omni: how many cores, 0 = all.</summary>
+    Public Property Threads As Integer
     ''' <summary>After a successful test the originals go to the Recycle Bin.</summary>
     Public Property RemoveSources As Boolean
 End Class
@@ -34,7 +40,7 @@ Public Module Packer
         For Each s In q.Sources
             If Not File.Exists(s) AndAlso Not Directory.Exists(s) Then Throw New UserException(T("Δεν υπάρχει πια: ", "It no longer exists: ") & s)
         Next
-        If q.Password.Any(Function(c) AscW(c) > 126) AndAlso Not {"7z", "sfx"}.Contains(q.FormatId) Then
+        If q.Password.Any(Function(c) AscW(c) > 126) AndAlso Not {"7z", "sfx", "omni"}.Contains(q.FormatId) Then
             Throw New UserException(T("Για αυτό το είδος βάλε κωδικό με λατινικά γράμματα, αριθμούς και σύμβολα.", "For this format use a password with Latin letters, digits and symbols."))
         End If
         Dim f = Formats.ById(q.FormatId)
@@ -110,7 +116,7 @@ Public Module Packer
     Private Sub TestNew(w As Work, file As String, password As String)
         Dim quiet As New Work() With {.LowPriority = w.LowPriority}
         w.Stage = T("Έλεγχος του νέου αρχείου", "Testing the new archive")
-        If Formats.IsPackedTar(file) OrElse Sealed.Knows(file) OrElse {".arc", ".zpaq"}.Contains(Path.GetExtension(file).ToLowerInvariant()) Then
+        If Formats.IsPackedTar(file) OrElse Sealed.Knows(file) OrElse {".arc", ".zpaq", Omni.Ending}.Contains(Path.GetExtension(file).ToLowerInvariant()) Then
             Dim a = Archive.Open(w, file, password)
             a.Test(w)
             If a.WorkPath <> a.SourcePath Then Temp.Remove(Path.GetDirectoryName(a.WorkPath))
@@ -149,6 +155,7 @@ Public Module Packer
             If r.Code = 10 Then r.Code = 1
             Return r
         End If
+        If q.FormatId = "omni" Then Return Omni.Create(w, q, sources, target, mark)
         If Outsiders.Contains(q.FormatId) Then Return MakeOutside(w, q, sources, list, target)
         If Not f.Id.StartsWith("tar.", StringComparison.Ordinal) Then
             Return Seven.Run(w, {"a"}.Concat(Switches(q)).Concat({"-ssw", "-xr!" & mark, "-i@" & list, "--", target}), q.Password)

@@ -63,6 +63,17 @@ Public Module SelfTest
             f.Go("home") : Await shot("1-home", f)
             f.PackFiles({photos, Path.Combine(trip, T("Έξοδα.csv", "Costs.csv")), Path.Combine(trip, T("Πρόγραμμα.txt", "Plan.txt"))}) : Await Task.Delay(400)
             Await shot("3-pack", f)
+            Dim packing = DirectCast(Find(f, GetType(PackPage))(0), PackPage)
+            packing.Choose("omni") : Await shot("18-omni-pack", f)
+            packing.Choose("7z")
+            Dim own = trip & ".omni"
+            check("omni", ProgressForm.Run(f, "", Sub(w) Packer.Create(w, New PackRequest With {.Sources = New List(Of String) From {photos, Path.Combine(trip, T("Έξοδα.csv", "Costs.csv")), Path.Combine(trip, T("Πρόγραμμα.txt", "Plan.txt"))}, .FormatId = "omni", .Level = 1, .Recovery = 5, .Target = own, .Test = True})))
+            check("opens omni", f.OpenArchive(own)) : Await shot("19-omni-archive", f)
+            Dim hurt = Path.Combine(root, "hurt.omni"), bytes1 = File.ReadAllBytes(own)
+            For i = 90000 To 99000 : bytes1(i) = CByte(bytes1(i) Xor 255) : Next
+            File.WriteAllBytes(hurt, bytes1)
+            DirectCast(Find(f, GetType(ToolsPage))(0), ToolsPage).MendFile(hurt)
+            check("repairs omni", Directory.GetFiles(root, "hurt (*.omni").Length = 1 AndAlso File.ReadAllBytes(Directory.GetFiles(root, "hurt (*.omni")(0)).SequenceEqual(File.ReadAllBytes(own)))
             For Each p In {("tools", "4-tools"), ("keys", "5-passwords"), ("settings", "6-settings")}
                 f.Go(p.Item1) : Await shot(p.Item2, f)
             Next
@@ -78,6 +89,19 @@ Public Module SelfTest
             pose("11-hash", New HashDialog(zip, sums))
             pose("12-duplicates", New DuplicatesForm(twins))
             pose("14-quick", New QuickDialog())
+            Dim quick1 As New QuickDialog()
+            quick1.Choose("omni") : pose("20-omni-quick", quick1)
+            Dim looked = Async Sub()
+                             Await Task.Delay(1600)
+                             Dim p = Application.OpenForms.OfType(Of ProgressForm)().First()
+                             check("no pause button for omni", Not Find(p, GetType(Btn)).Any(Function(b) b.Visible AndAlso b.Text = T("Παύση", "Pause")))
+                             Await shot("21-no-pause", p)
+                         End Sub
+            looked()
+            ProgressForm.Run(f, "", Sub(w)
+                                        w.CanPause = False : w.Stage = T("Συμπίεση", "Compressing") : w.FileName = T("Φωτογραφίες\IMG_20260711.jpg", "Photos\IMG_20260711.jpg")
+                                        For i = 1 To 40 : w.Report(i) : Threading.Thread.Sleep(80) : Next
+                                    End Sub, True)
             For Each id In {"zpaq", "arc", "pea", "lpaq8"}
                 Dim kind = id, made = ""
                 check(id, ProgressForm.Run(f, "", Sub(w) made = Packer.Create(w, New PackRequest With {.Sources = New List(Of String) From {Path.Combine(trip, T("Πρόγραμμα.txt", "Plan.txt"))}, .FormatId = kind, .Level = 1, .Target = trip & Formats.ById(kind).Ext, .Test = True})(0)) AndAlso f.OpenArchive(made))

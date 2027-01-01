@@ -9,6 +9,8 @@ paq\    lpaq8 and paq8o, Matt Mahoney and others. GNU GPL. http://mattmahoney.ne
 FreeArc, PEA, lpaq8 and paq8o are taken from the PeaZip packages (https://github.com/peazip/PeaZip/releases), zpaq from its author.
 The source code of each is at the address next to it.
 
+omni\   engine.dll, the engine of the .omni format, is OmniArchiver's own (polemarxos) and not third-party software.
+
 Inside OmniArchiver.exe:
 ZstdSharp, Oleg Stepanischev. MIT. https://github.com/oleg-st/ZstdSharp
 
