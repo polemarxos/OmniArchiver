@@ -32,6 +32,10 @@ Public Module Fmt
         Return Count(n, "αρχείο", "αρχεία", "file", "files")
     End Function
 
+    ''' <summary>A running clock: 0:07, 12:30, 1:05:00.</summary>
+    Public Function Clock(t As TimeSpan) As String
+        Return If(t.TotalHours >= 1, CInt(Math.Floor(t.TotalHours)) & ":" & t.Minutes.ToString("00"), t.Minutes.ToString()) & ":" & t.Seconds.ToString("00")
+    End Function
     Public Function Time(seconds As Double) As String
         If seconds < 1 Then Return T("λιγότερο από 1 δευτ.", "less than 1 s")
         If seconds < 90 Then Return Math.Ceiling(seconds).ToString("0") & T(" δευτ.", " s")

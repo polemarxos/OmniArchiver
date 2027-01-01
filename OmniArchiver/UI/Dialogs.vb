@@ -94,6 +94,10 @@ Public Class Notice
             d.ShowDialog(owner)
         End Using
     End Sub
+    ''' <summary>For a question that may have to be taken back while it is open.</summary>
+    Friend Shared Function Question(title As String, message As String, yes As String, no As String) As Notice
+        Return New Notice(title, message, True, yes, no)
+    End Function
     ''' <summary>With danger the Enter key means "no".</summary>
     Public Shared Function Ask(owner As IWin32Window, title As String, message As String, ok As String, Optional danger As Boolean = False) As Boolean
         Using d As New Notice(title, message, danger, ok, T("Άκυρο", "Cancel")) : Return d.ShowDialog(owner) = DialogResult.OK : End Using
@@ -438,19 +442,23 @@ Public Class ProgressForm
     Private ReadOnly _slow As CheckBox = Theme.Tick(T("Σιγά, για να δουλεύω άνετα", "Go easy while I work"))
     Private WithEvents _t As New Timer With {.Interval = 60}
     Private ReadOnly _clock As New Diagnostics.Stopwatch()
-    Private _done As Boolean, _shown As Boolean
+    Private _done As Boolean, _shown As Boolean, _since As Double = -1
+    Private _asking As Notice
+    ''' <summary>The main window, when it leaves the screen while this one works.</summary>
+    Private _main As MainForm
+    Private Declare Function FlashWindow Lib "user32.dll" (h As IntPtr, invert As Boolean) As Boolean
     Public Property Ok As Boolean
     Public Shared Property LowPriority As Boolean
 
     Private Sub New(title As String, job As Action(Of Work), pack As Boolean)
         _job = job : Text = title & " – OmniArchiver" : Icon = Program.AppIcon
         AutoScaleDimensions = New SizeF(96, 96) : AutoScaleMode = AutoScaleMode.Dpi : Font = New Font("Segoe UI", 9.75F)
-        FormBorderStyle = FormBorderStyle.FixedSingle : MaximizeBox = False : MinimizeBox = True : ClientSize = New Size(520, 190) : BackColor = Theme.Back : ForeColor = Theme.Ink
+        FormBorderStyle = FormBorderStyle.FixedSingle : MaximizeBox = False : MinimizeBox = True : ClientSize = New Size(520, 172) : BackColor = Theme.Back : ForeColor = Theme.Ink
         StartPosition = FormStartPosition.CenterParent : Opacity = 0
         _bar.Fill1 = If(pack, Theme.Orange, Theme.Green)
         Dim lay As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .Padding = New Padding(20, 16, 20, 12)}
         _text.MaximumSize = New Size(480, 0) : _text.Visible = False
-        Dim foot As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 3, .AutoSize = True, .Margin = New Padding(0, 10, 0, 0)}
+        Dim foot As New TableLayoutPanel With {.Dock = DockStyle.Top, .ColumnCount = 3, .AutoSize = True, .Margin = New Padding(0, 10, 0, 0)}
         foot.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100)) : foot.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize)) : foot.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
         _slow.Checked = LowPriority : _w.LowPriority = LowPriority : _slow.Anchor = AnchorStyles.Left
         AddHandler _slow.CheckedChanged, Sub() _w.LowPriority = _slow.Checked
@@ -459,7 +467,7 @@ Public Class ProgressForm
                                      _pause.Text = If(_w.Paused, T("Συνέχεια", "Continue"), T("Παύση", "Pause")) : _pause.Icon1 = If(_w.Paused, "play", "pause")
                                      If _w.Paused Then _clock.Stop() Else _clock.Start()
                                  End Sub
-        AddHandler _stop.Click, Sub() If _done Then Close() Else CancelJob()
+        AddHandler _stop.Click, Sub() Close()
         _stop.Margin = New Padding(0)
         foot.Controls.Add(_slow, 0, 0) : foot.Controls.Add(_pause, 1, 0) : foot.Controls.Add(_stop, 2, 0)
         For Each c In New Control() {_stage, _file, _bar, _time, _text, foot} : lay.Controls.Add(c) : Next
@@ -492,13 +500,45 @@ Public Class ProgressForm
         End Using
     End Function
 
+    ''' <summary>X, Cancel and Esc all end here. The job goes on until the answer is yes.</summary>
+    Private Sub AskToStop()
+        If _asking IsNot Nothing OrElse _w.Token.IsCancellationRequested Then Return
+        Reveal()
+        If WindowState = FormWindowState.Minimized Then WindowState = FormWindowState.Normal
+        _asking = Notice.Question(T("Να σταματήσει;", "Stop it?"), T("Δεν έχει τελειώσει ακόμη. Αν το σταματήσεις, την άλλη φορά θα ξεκινήσει από την αρχή.", "It has not finished yet. If you stop it, next time it starts from the beginning."), T("Ναι, σταμάτα", "Yes, stop"), T("Όχι, συνέχισε", "No, go on"))
+        Dim yes = _asking.ShowDialog(Me) = DialogResult.OK
+        _asking.Dispose() : _asking = Nothing
+        If yes AndAlso Not _done Then CancelJob()
+    End Sub
+
+    ''' <summary>The job ended while the question was open: the question goes away by itself.</summary>
+    Private Async Function NoQuestion() As Task
+        _done = True
+        While _asking IsNot Nothing
+            _asking.DialogResult = DialogResult.Cancel
+            Await Task.Delay(30)
+        End While
+    End Function
+
     Private Sub CancelJob()
         _w.Cancel() : _stop.Enabled = False : _pause.Enabled = False : _stage.Text = T("Σταματάει…", "Stopping…")
     End Sub
 
     Private Sub Reveal()
+        If WindowState = FormWindowState.Minimized AndAlso (_done OrElse Not _shown) Then WindowState = FormWindowState.Normal
         If _shown Then Return
         _shown = True : Opacity = 1
+        If _main IsNot Nothing Then _main.Hide() : Activate()
+    End Sub
+
+    ''' <summary>The main window returns before this one goes, minimized if this one was.</summary>
+    Private Sub BringMainBack()
+        If _main Is Nothing OrElse _main.Visible Then Return
+        If WindowState = FormWindowState.Minimized Then
+            _main.WindowState = FormWindowState.Minimized : _main.Show() : FlashWindow(_main.Handle, True)
+        Else
+            _main.Show() : _main.Activate()
+        End If
     End Sub
 
     Protected Overrides Async Sub OnShown(e As EventArgs)
@@ -506,10 +546,10 @@ Public Class ProgressForm
         _clock.Start() : _t.Start()
         Try
             Await Task.Run(Sub() _job(_w))
+            Await NoQuestion()
             Ok = True
             ' the password fitted, so it is worth keeping
             If _keepPassword <> "" Then Vault.Put(_keepName, _keepPassword)
-            _done = True
             If _w.Warnings.Count = 0 Then Close() Else Finish(T("Έγινε, με μια παρατήρηση", "Done, with a remark"), String.Join(vbCrLf, _w.Warnings.Distinct()), False)
         Catch ex As OperationCanceledException
             _done = True : Close()
@@ -520,8 +560,9 @@ Public Class ProgressForm
         End Try
     End Sub
 
-    Private Sub Finish(title As String, message As String, bad As Boolean)
-        _done = True : _t.Stop()
+    Private Async Sub Finish(title As String, message As String, bad As Boolean)
+        _t.Stop()
+        Await NoQuestion()
         _stage.Text = title : _stage.ForeColor = If(bad, Theme.Red, Theme.Ink) : _text.Text = message
         _file.Text = _w.FileName : _file.Visible = bad AndAlso _w.FileName <> "" : _bar.Visible = False : _time.Visible = False : _text.Visible = True : _pause.Visible = False : _slow.Visible = False
         _stop.Text = T("Κλείσιμο", "Close") : _stop.Icon1 = "" : _stop.Enabled = True
@@ -532,12 +573,15 @@ Public Class ProgressForm
 
     Private Sub Tick(sender As Object, e As EventArgs) Handles _t.Tick
         If _done OrElse IsDisposed Then Return
-        If Not _shown AndAlso _clock.ElapsedMilliseconds > 350 Then Reveal()
-        If _w.Paused Then _time.Text = T("Σε παύση", "Paused") : Return
+        If Not _shown AndAlso _clock.ElapsedMilliseconds > If(_main Is Nothing, 350, 700) Then Reveal()
+        Dim gone = "  ·  " & T("πέρασαν ", "elapsed ") & Fmt.Clock(_clock.Elapsed)
+        If _w.Paused Then _time.Text = T("Σε παύση", "Paused") & gone : Return
         If _w.Token.IsCancellationRequested Then Return
         Dim p = _w.Percent, s = _clock.Elapsed.TotalSeconds
         _bar.Show1(p) : _stage.Text = _w.Stage & If(_w.Stage = "", " ", "…") : _file.Text = _w.FileName
-        _time.Text = If(p < 0, " ", CInt(Math.Floor(p)) & "%" & If(s > 2 AndAlso p >= 2, "  ·  " & T("μένουν περίπου ", "about ") & Fmt.Time(s * (100 - p) / p) & T("", " left"), ""))
+        If p > 0 AndAlso _since < 0 Then _since = s
+        Dim left1 = If(p >= 1 AndAlso s - _since > 2, T("μένουν περίπου ", "about ") & Fmt.Time((s - _since) * (100 - p) / p) & T("", " left"), T("υπολογίζω πόσο μένει…", "working out the time left…"))
+        _time.Text = If(p < 0, gone.TrimStart(" "c, "·"c), CInt(Math.Floor(p)) & "%" & gone & "  ·  " & left1)
         If p >= 0 AndAlso Not IsDisposed Then
             Dim title = CInt(Math.Floor(p)) & "% – " & _w.Stage
             If Text <> title Then Text = title
@@ -545,7 +589,12 @@ Public Class ProgressForm
     End Sub
 
     Protected Overrides Sub OnFormClosing(e As FormClosingEventArgs)
-        If Not _done Then e.Cancel = True : CancelJob() Else _t.Stop()
+        If Not _done Then
+            e.Cancel = True
+            If e.CloseReason = CloseReason.WindowsShutDown OrElse e.CloseReason = CloseReason.TaskManagerClosing Then CancelJob() Else AskToStop()
+        Else
+            _t.Stop() : BringMainBack()
+        End If
         MyBase.OnFormClosing(e)
     End Sub
     Protected Overrides Sub Dispose(disposing As Boolean)
@@ -553,10 +602,15 @@ Public Class ProgressForm
         MyBase.Dispose(disposing)
     End Sub
 
-    ''' <summary>True when the job finished. Errors have been shown already.</summary>
-    Public Shared Function Run(owner As IWin32Window, title As String, job As Action(Of Work), Optional pack As Boolean = False) As Boolean
+    ''' <summary>
+    ''' True when the job finished. Errors have been shown already. Instead of the main window only this one is on the
+    ''' screen while it works, except for short steps (stay), such as opening an archive.
+    ''' </summary>
+    Public Shared Function Run(owner As IWin32Window, title As String, job As Action(Of Work), Optional pack As Boolean = False, Optional stay As Boolean = False) As Boolean
         Using f As New ProgressForm(title, job, pack)
-            If owner Is Nothing Then f.StartPosition = FormStartPosition.CenterScreen Else f.ShowInTaskbar = False : f.MinimizeBox = False
+            If Not stay Then f._main = TryCast(owner, MainForm)
+            If owner Is Nothing Then f.StartPosition = FormStartPosition.CenterScreen
+            If owner IsNot Nothing AndAlso f._main Is Nothing Then f.ShowInTaskbar = False : f.MinimizeBox = False
             f.ShowDialog(owner)
             Return f.Ok
         End Using

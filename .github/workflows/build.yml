@@ -122,6 +122,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
           Get-ChildItem *.exe, *.zip | Format-Table Name, Length
 
+      - name: Install, move, install for everyone, uninstall
+        shell: pwsh
+        run: ./installer/test-setup.ps1 -Setup "$PWD\OmniArchiver-Setup-${{ steps.ver.outputs.version }}.exe"
+
       # the in-app updater only installs a download whose SHA-256 matches this file
       - name: Checksums
         shell: pwsh

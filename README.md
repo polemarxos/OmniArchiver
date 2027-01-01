@@ -14,7 +14,7 @@ Windows app (VB.NET, .NET 10) that opens, makes and converts archives. Two big t
 - Shows an archive like a folder: search, open, drag out, add, delete, rename, new folder. A file edited from inside can go back in.
 - Passwords (AES-256), hidden names, a key file as second key, saved passwords locked with the Windows account and tried by themselves.
 - Convert, test, checksums with compare, split and join, duplicate files, delete for good.
-- Progress with time left, pause, and a gentle mode. New archives are written aside and take their place only when they are complete.
+- One small progress window with the time passed and the time left, pause, minimize and a gentle mode. It asks before it stops. New archives are written aside and take their place only when they are complete.
 - Right click: open, extract here, extract to…, and compress at once to the formats you choose in the settings (7z Ultra at first). On Windows 11 it can bring back the full menu, so that one right click is enough. No administrator needed.
 - Greek and English, light and dark.
 
@@ -23,7 +23,7 @@ Windows app (VB.NET, .NET 10) that opens, makes and converts archives. Two big t
 
 ## Install
 
-Download it from the [releases](https://github.com/polemarxos/OmniArchiver/releases). `OmniArchiver-Setup-x.y.z.exe`: one page of choices and done. Or unzip `OmniArchiver-win-x64.zip` anywhere and run `OmniArchiver.exe`. Windows 10/11 x64, nothing else to install.
+Download it from the [releases](https://github.com/polemarxos/OmniArchiver/releases). `OmniArchiver-Setup-x.y.z.exe`: choose whether it is only for you (no administrator needed) or for everyone, and the folder. Or unzip `OmniArchiver-win-x64.zip` anywhere and run `OmniArchiver.exe`. Windows 10/11 x64, nothing else to install.
 
 ## Build
 

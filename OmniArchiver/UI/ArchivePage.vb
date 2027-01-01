@@ -313,7 +313,7 @@ Public Class ArchivePage
                                                        If e.Action <> DragAction.Drop OrElse ready Then Return
                                                        ' let go above this window: nothing to unpack
                                                        If Main.Bounds.Contains(Cursor.Position) AndAlso Form.ActiveForm Is Main Then e.Action = DragAction.Cancel : Return
-                                                       ready = ProgressForm.Run(Main, T("Αποσυμπίεση", "Extracting"), Sub(w) _a.ExtractItems(w, p.Select(Function(n) n.Path).ToList(), _at, dir, Overwrite.Replace))
+                                                       ready = ProgressForm.Run(Main, T("Αποσυμπίεση", "Extracting"), Sub(w) _a.ExtractItems(w, p.Select(Function(n) n.Path).ToList(), _at, dir, Overwrite.Replace), stay:=True)
                                                        If Not ready Then e.Action = DragAction.Cancel
                                                    End Sub
         AddHandler _g.QueryContinueDrag, ask
@@ -332,10 +332,10 @@ Public Class ArchivePage
         If Programs.Contains(ext) AndAlso Not Notice.Ask(Main, T("Να τρέξει το ", "Run ") & n.Name & T(";", "?"),
             T("Είναι πρόγραμμα. Άνοιξέ το μόνο αν ξέρεις από πού ήρθε το αρχείο. Αν χρειάζεται και τα διπλανά του αρχεία, κάνε πρώτα «Αποσυμπίεση όλων».", "This is a program. Only open it if you trust where the archive came from. If it needs the files next to it, use ""Extract all"" first."), T("Άνοιγμα", "Open"), True) Then Return
         Dim dir = Temp.NewFolder(), got As List(Of String) = Nothing, cut = n.Path.LastIndexOf("\"c)
-        If Not ProgressForm.Run(Main, T("Άνοιγμα", "Opening"), Sub(w) got = _a.ExtractItems(w, {n.Path}, If(cut < 0, "", n.Path.Substring(0, cut)), dir, Overwrite.Replace)) OrElse got.Count = 0 Then Return
+        If Not ProgressForm.Run(Main, T("Άνοιγμα", "Opening"), Sub(w) got = _a.ExtractItems(w, {n.Path}, If(cut < 0, "", n.Path.Substring(0, cut)), dir, Overwrite.Replace), stay:=True) OrElse got.Count = 0 Then Return
         If Formats.IsArchive(n.Name) AndAlso Not {".msi", ".jar", ".chm"}.Contains(ext) Then
             Dim inner As Archive = Nothing
-            If Not ProgressForm.Run(Main, T("Άνοιγμα", "Opening"), Sub(w) inner = Archive.Open(w, got(0))) Then Return
+            If Not ProgressForm.Run(Main, T("Άνοιγμα", "Opening"), Sub(w) inner = Archive.Open(w, got(0)), stay:=True) Then Return
             inner.LockedWhy = T("Είναι μέσα σε άλλο αρχείο και μόνο διαβάζεται από εδώ.", "It is inside another archive and can only be read from here.")
             _outer.Push((_a, _at)) : _a = inner : _at = "" : _find.Text = "" : Build()
             Return

@@ -84,7 +84,7 @@ Public Class MainForm
 
     Public Function OpenArchive(file As String) As Boolean
         Dim a As Archive = Nothing
-        If Not ProgressForm.Run(Me, T("Άνοιγμα", "Opening"), Sub(w) a = Archive.Open(w, file)) Then Return False
+        If Not ProgressForm.Run(Me, T("Άνοιγμα", "Opening"), Sub(w) a = Archive.Open(w, file), stay:=True) Then Return False
         Prefs.Remember(a.SourcePath)
         Arc.Show1(a) : Go("archive")
         Return True

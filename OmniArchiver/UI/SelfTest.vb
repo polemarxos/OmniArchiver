@@ -77,6 +77,58 @@ Public Module SelfTest
                 Dim kind = id, made = ""
                 check(id, ProgressForm.Run(f, "", Sub(w) made = Packer.Create(w, New PackRequest With {.Sources = New List(Of String) From {Path.Combine(trip, T("Πρόγραμμα.txt", "Plan.txt"))}, .FormatId = kind, .Level = 1, .Target = trip & Formats.ById(kind).Ext, .Test = True})(0)) AndAlso f.OpenArchive(made))
             Next
+            ' one window while it works: minimize, the question at X, and a job that ends while the question is open
+            Dim hold As New Threading.ManualResetEventSlim(False)
+            Dim slow As Action(Of Work) = Sub(w)
+                                              w.Stage = T("Συμπίεση", "Compressing") : w.FileName = T("Φωτογραφίες\IMG_20260711.jpg", "Photos\IMG_20260711.jpg")
+                                              For i = 0 To 5000
+                                                  w.Breathe() : w.Report(If(i < 10, 0, Math.Min(64, 20 + i / 10)))
+                                                  If hold.Wait(100) Then Exit For
+                                              Next
+                                          End Sub
+            Dim press = Async Function(yes As DialogResult, picture As String) As Task
+                            Dim p = Application.OpenForms.OfType(Of ProgressForm)().First()
+                            p.BeginInvoke(Sub() p.Close())
+                            Await Task.Delay(600)
+                            Dim q = Application.OpenForms.OfType(Of Notice)().FirstOrDefault()
+                            check("asks before it stops", q IsNot Nothing)
+                            If picture <> "" Then Await shot(picture, q)
+                            If yes = DialogResult.None Then hold.Set() Else q.DialogResult = yes
+                            Await Task.Delay(500)
+                        End Function
+            Dim play = Async Sub()
+                           Await Task.Delay(4500)
+                           Dim p = Application.OpenForms.OfType(Of ProgressForm)().First()
+                           check("the main window is away", Not f.Visible AndAlso p.Visible AndAlso p.MinimizeBox AndAlso p.ShowInTaskbar)
+                           Await shot("15-progress", p)
+                           p.WindowState = FormWindowState.Minimized : Await Task.Delay(1000)
+                           check("minimized", p.WindowState = FormWindowState.Minimized AndAlso Not f.Visible)
+                           Using b As New Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height)
+                               Using g = Graphics.FromImage(b) : g.CopyFromScreen(Point.Empty, Point.Empty, b.Size) : End Using
+                               b.Save(Path.Combine(out, "16-minimized.png"))
+                           End Using
+                           Await press(DialogResult.Cancel, "17-stop")
+                           check("goes on after no", p.Visible AndAlso p.WindowState = FormWindowState.Normal AndAlso Not f.Visible)
+                           Await press(DialogResult.OK, "")
+                       End Sub
+            play()
+            check("stopped", Not ProgressForm.Run(f, T("Συμπίεση", "Compressing"), slow, True) AndAlso f.Visible)
+            Dim late = Async Sub()
+                           Await Task.Delay(1500)
+                           Await press(DialogResult.None, "")
+                       End Sub
+            late()
+            check("ends while it asks", ProgressForm.Run(f, "", slow, True) AndAlso f.Visible AndAlso Application.OpenForms.OfType(Of Notice)().Count() = 0)
+            hold.Reset()
+            Dim small = Async Sub()
+                            Await Task.Delay(1500)
+                            Application.OpenForms.OfType(Of ProgressForm)().First().WindowState = FormWindowState.Minimized
+                            Await Task.Delay(500) : hold.Set()
+                        End Sub
+            small()
+            check("ends minimized", ProgressForm.Run(f, "", slow, True) AndAlso f.Visible AndAlso f.WindowState = FormWindowState.Minimized)
+            f.WindowState = FormWindowState.Normal : Await Task.Delay(500)
+            check("comes back", f.Visible AndAlso f.Width > 800)
             pose("13-extract", New ExtractDialog({zip, locked}))
             Trash.Send({trip & ".exe"})
             check("recycle bin", Not File.Exists(trip & ".exe"))

@@ -1,5 +1,6 @@
-﻿; Inno Setup for OmniArchiver: one page of choices, Install, done.
-; Installs only for the current user (no administrator) in %LOCALAPPDATA%\Programs. For all users: /ALLUSERS.
+﻿; Inno Setup for OmniArchiver. Asks who it is for and where, then one page of choices.
+; Only for me (no administrator): %LOCALAPPDATA%\Programs. For everyone: Program Files. Silent: /CURRENTUSER or /ALLUSERS, /DIR=.
+; Both questions come also over an older copy. If the answer changes, the older copy is removed (see [Code]).
 ; The app updates itself in this folder, so in an all-users install the folder is writable for users.
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -16,12 +17,12 @@ AppVerName=OmniArchiver {#AppVersion}
 AppPublisher=polemarxos
 DefaultDirName={autopf}\OmniArchiver
 DisableWelcomePage=yes
-DisableDirPage=yes
+DisableDirPage=no
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=commandline
-UsePreviousPrivileges=yes
+PrivilegesRequiredOverridesAllowed=commandline dialog
+UsePreviousPrivileges=no
 ShowLanguageDialog=no
 OutputDir=..\dist
 OutputBaseFilename=OmniArchiver-Setup-{#AppVersion}
@@ -82,7 +83,15 @@ Filename: "{app}\OmniArchiver.exe"; Parameters: "--unregister --all"; Flags: run
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\update.new"
 Type: files; Name: "{app}\OmniArchiver.exe.old"
-Type: filesandordirs; Name: "{app}\tools"
+; only our own folders: {app} may be a folder the user has chosen
+Type: filesandordirs; Name: "{app}\tools\7zip"
+Type: filesandordirs; Name: "{app}\tools\arc"
+Type: filesandordirs; Name: "{app}\tools\paq"
+Type: filesandordirs; Name: "{app}\tools\pea"
+Type: filesandordirs; Name: "{app}\tools\zpaq"
+Type: files; Name: "{app}\tools\THIRD-PARTY.txt"
+Type: dirifempty; Name: "{app}\tools"
+Type: dirifempty; Name: "{app}"
 
 [Code]
 function IsWindows11: Boolean;
@@ -90,4 +99,30 @@ var v: TWindowsVersion;
 begin
   GetWindowsVersionEx(v);
   Result := (v.Major > 10) or ((v.Major = 10) and (v.Build >= 22000));
+end;
+
+// An older copy in another folder, or for the other kind of users, would stay behind as a second program.
+procedure RemoveOther(root: Integer);
+var key, dir, exe: String; code, i: Integer;
+begin
+  key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{3C9E51A7-08BD-4F26-B1D4-6A72E0F95C18}_is1';
+  if not RegQueryStringValue(root, key, 'InstallLocation', dir) then exit;
+  if CompareText(RemoveBackslashUnlessRoot(dir), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) = 0 then exit;
+  if not RegQueryStringValue(root, key, 'UninstallString', exe) then exit;
+  exe := RemoveQuotes(exe);
+  if not FileExists(exe) then exit;
+  // ShellExec, because the copy for everyone asks Windows for permission
+  if ShellExec('', exe, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, code) then
+    for i := 1 to 60 do begin
+      if not FileExists(exe) then break;
+      Sleep(500);
+    end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then begin
+    RemoveOther(HKCU);
+    RemoveOther(HKLM64);
+  end;
 end;
