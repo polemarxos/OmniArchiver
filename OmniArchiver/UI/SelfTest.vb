@@ -10,6 +10,7 @@ Public Module SelfTest
         Dim check = Sub(what As String, ok As Boolean)
                         log.Add(If(ok, "ok    ", "FAIL  ") & what)
                         If Not ok Then bad += 1
+                        File.WriteAllLines(Path.Combine(out, "steps.txt"), log)   ' where it was, if it ever gets stuck
                     End Sub
         Dim shot = Async Function(name As String, w As Form) As Task
                        w.Refresh()

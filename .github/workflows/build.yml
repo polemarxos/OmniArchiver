@@ -11,6 +11,9 @@ on:
         description: 'Create a GitHub release for the version in OmniArchiver.vbproj'
         type: boolean
         default: false
+      times:
+        description: 'How many times to run the self-test of the window'
+        default: '1'
 
 # one build per branch/tag at a time; a newer push cancels an older build that is still running
 concurrency:
@@ -83,13 +86,28 @@ jobs:
 
       - name: Self-test of the window
         shell: pwsh
+        env:
+          TIMES: ${{ inputs.times || '1' }}
         run: |
-          foreach ($lang in 'el', 'en') {
-            $a = @('--selftest', "$PWD\shots\$lang"); if ($lang -eq 'en') { $a += '--en' }
-            $p = Start-Process publish/OmniArchiver.exe -ArgumentList $a -PassThru
-            if (-not $p.WaitForExit(240000)) { $p.Kill(); throw 'the self-test did not finish' }
-            Get-Content "shots/$lang/selftest.txt"
-            if ((Get-Content "shots/$lang/selftest.txt" -Tail 1) -ne 'ALL OK') { throw 'the self-test failed' }
+          for ($n = 1; $n -le [int]$env:TIMES; $n++) {
+            foreach ($lang in 'el', 'en') {
+              Remove-Item shots/$lang -Recurse -Force -ErrorAction Ignore
+              $a = @('--selftest', "$PWD\shots\$lang"); if ($lang -eq 'en') { $a += '--en' }
+              $p = Start-Process publish/OmniArchiver.exe -ArgumentList $a -PassThru
+              if (-not $p.WaitForExit(240000)) {
+                # where did it stop: the steps, the screen, the other programs and what every thread is doing
+                Get-Content "shots/$lang/steps.txt" -ErrorAction Ignore
+                Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+                $b = New-Object Drawing.Bitmap ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width), ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
+                [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\shots\$lang\stuck.png")
+                Get-CimInstance Win32_Process | Where-Object ParentProcessId -eq $p.Id | Format-List Name, CommandLine
+                dotnet tool install -g dotnet-stack | Out-Null
+                & "$env:USERPROFILE\.dotnet\tools\dotnet-stack.exe" report -p $p.Id
+                $p.Kill(); throw 'the self-test did not finish'
+              }
+              Get-Content "shots/$lang/selftest.txt"
+              if ((Get-Content "shots/$lang/selftest.txt" -Tail 1) -ne 'ALL OK') { throw 'the self-test failed' }
+            }
           }
 
       - name: Right-click menu

@@ -552,7 +552,7 @@ Public Class ProgressForm
             If _keepPassword <> "" Then Vault.Put(_keepName, _keepPassword)
             If _w.Warnings.Count = 0 Then Close() Else Finish(T("Έγινε, με μια παρατήρηση", "Done, with a remark"), String.Join(vbCrLf, _w.Warnings.Distinct()), False)
         Catch ex As OperationCanceledException
-            _done = True : Close()
+            CloseAfterCancel()
         Catch ex As UserException
             Finish(T("Δεν ολοκληρώθηκε", "It did not finish"), ex.Message, True)
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is System.ComponentModel.Win32Exception
@@ -560,6 +560,10 @@ Public Class ProgressForm
         End Try
     End Sub
 
+    Private Async Sub CloseAfterCancel()
+        Await NoQuestion()
+        Close()
+    End Sub
     Private Async Sub Finish(title As String, message As String, bad As Boolean)
         _t.Stop()
         Await NoQuestion()
