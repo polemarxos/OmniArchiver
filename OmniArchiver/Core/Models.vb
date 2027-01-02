@@ -144,18 +144,43 @@ Public Class Work
     End Property
     Public Sub Report(p As Double)
         Percent = If(p < 0, -1, _from + _span * Math.Min(100, p) / 100)
+        Dim c = _course
+        If c IsNot Nothing AndAlso p >= 0 AndAlso c.Span > 0 Then c.Saw((Percent - c.From) / c.Span * 100)
     End Sub
     ''' <summary>Seconds left of everything, -1 = not known that way: the parts that follow take as long as their share says.</summary>
     Public Function LeftByPart() As Double
-        Dim s = PartLeft, p = Percent, span = _span, done = If(span > 0, (p - _from) / span, 0)
+        Dim s = PartLeft, p = Percent, from = _from, span = _span, c = _course
+        If s < 0 AndAlso c IsNot Nothing AndAlso p >= 0 Then s = c.Left() : from = c.From : span = c.Span
+        Dim done = If(span > 0, (p - from) / span, 0)
         If s < 0 OrElse p < 0 OrElse span <= 0 OrElse done < 0 Then Return -1
-        Return s + s / Math.Max(0.02, 1 - done) * Math.Max(0, 100 - _from - span) / span
+        Return s + s / Math.Max(0.02, 1 - done) * Math.Max(0, 100 - from - span) / span
     End Function
-    ''' <summary>Splits the current part between several steps.</summary>
-    Public Sub ForEachPart(count As Integer, step1 As Action(Of Integer))
-        Dim p = PartNow
+    Private _course As Course
+    ''' <summary>Time at work, without the pauses.</summary>
+    Private ReadOnly _clock As Diagnostics.Stopwatch = Diagnostics.Stopwatch.StartNew()
+    ''' <summary>One step whose time is compared with earlier ones of the same kind, and kept when it ends well.</summary>
+    Public Function Timed(Of R)(key As String, d As Load1, step1 As Func(Of R), Optional good As Func(Of R, Boolean) = Nothing) As R
+        Dim p = PartNow, before = _course, c As New Course(key, d, p.From, p.UpTo - p.From, Function() _clock.Elapsed.TotalSeconds)
+        _course = c
+        If c.Left() >= 0 Then Report(0)
+        Try
+            Dim x = step1()
+            If good Is Nothing OrElse good(x) Then c.Finished()
+            Return x
+        Finally
+            _course = before
+        End Try
+    End Function
+    ''' <summary>Splits the current part between several steps, by their size when it is known.</summary>
+    Public Sub ForEachPart(count As Integer, step1 As Action(Of Integer), Optional size As Func(Of Integer, Long) = Nothing)
+        Dim p = PartNow, at = 0.0, share = Enumerable.Repeat(1.0, count).ToArray()
+        If size IsNot Nothing AndAlso count > 1 Then
+            For i = 0 To count - 1 : share(i) = size(i) + 100000.0 : Next
+        End If
+        Dim all = share.Sum()
         For i = 0 To count - 1
-            Part(p.From + (p.UpTo - p.From) * i / count, p.From + (p.UpTo - p.From) * (i + 1) / count)
+            Part(p.From + (p.UpTo - p.From) * at / all, p.From + (p.UpTo - p.From) * (at + share(i)) / all)
+            at += share(i)
             step1(i)
         Next
         Part(p.From, p.UpTo)
@@ -172,7 +197,11 @@ Public Class Work
         End Get
         Set(value As Boolean)
             If value = Not _gate.IsSet Then Return
-            If value Then _gate.Reset() Else _gate.Set()
+            If value Then
+                _gate.Reset() : _clock.Stop()
+            Else
+                _gate.Set() : _clock.Start()
+            End If
             SyncLock _procs
                 For Each p In _procs : ProcessControl.Suspend(p, value) : Next
             End SyncLock

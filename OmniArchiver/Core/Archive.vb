@@ -218,6 +218,15 @@ Public Class Archive
 
     ' ---------------------------------------------------------------- unpacking
 
+    Friend Function Load(Optional some As IEnumerable(Of ArcItem) = Nothing) As Load1
+        Return Load1.Of1(If(some, Info.Items).Where(Function(i) Not i.IsDir).Select(Function(i) (i.Path, i.Size)))
+    End Function
+    ''' <summary>The kind of archive, as far as it matters for the time: "LZMA2:24 BCJ" and "LZMA2:26" are the same.</summary>
+    Friend Function SpeedKey() As String
+        Dim m = If(Info.Items.Where(Function(i) Not i.IsDir AndAlso i.Method <> "").MaxBy(Function(i) i.Size)?.Method, "")
+        Return "unpack:" & (Info.Type & ":" & Regex.Match(m, "^[\w.]*").Value & If(Info.Level = "", "", ":" & Info.Level) & If(Info.Solid, ":s", "") & If(Info.AnyEncrypted, ":p", "")).ToLowerInvariant().Replace("|"c, " "c)
+    End Function
+
     ''' <summary>Unpacks everything. Returns the folder or file to show afterwards.</summary>
     Public Function Extract(w As Work, dest As String, place As ExtractPlace, policy As Overwrite) As String
         EnsurePassword(w)
@@ -238,11 +247,14 @@ Public Class Archive
         NeedSpace(target, Info.TotalSize)
         Try
             If _other Is Nothing Then
-                Finish(w, Seven.Run(w, ExtractArgs(target, policy).Concat({"--", WorkPath}), Password))
+                Finish(w, w.Timed(SpeedKey(), Load(), Function() Seven.Run(w, ExtractArgs(target, policy).Concat({"--", WorkPath}), Password), Function(x) x.Code = 0))
             Else
                 Dim stage = Path.Combine(target, "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8))
                 Try
-                    Outside(Sub() _other.Extract(w, SourcePath, Password, stage, Nothing, Info))
+                    Outside(Sub() w.Timed(SpeedKey(), Load(), Function()
+                                                                 _other.Extract(w, SourcePath, Password, stage, Nothing, Info)
+                                                                 Return True
+                                                             End Function))
                 Finally
                     ' also after damage: the good files are kept
                     If Directory.Exists(stage) AndAlso Not w.Token.IsCancellationRequested Then
@@ -347,9 +359,12 @@ Public Class Archive
         Dim stage = Path.Combine(dest, "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8)), result As New List(Of String)
         Try
             If _other Is Nothing Then
-                Finish(w, Seven.WithList(items, Function(f) Seven.Run(w, ExtractArgs(stage, Overwrite.Replace).Concat({"-i@" & f, "--", WorkPath}), Password)))
+                Finish(w, Seven.WithList(items, Function(f) w.Timed(SpeedKey() & ":part", Load(want), Function() Seven.Run(w, ExtractArgs(stage, Overwrite.Replace).Concat({"-i@" & f, "--", WorkPath}), Password), Function(x) x.Code = 0)))
             Else
-                Outside(Sub() _other.Extract(w, SourcePath, Password, stage, items, Info))
+                Outside(Sub() w.Timed(SpeedKey() & ":part", Load(want), Function()
+                                                                            _other.Extract(w, SourcePath, Password, stage, items, Info)
+                                                                            Return True
+                                                                        End Function))
                 CarryMark(stage)
             End If
             Dim from = stage
@@ -388,8 +403,11 @@ Public Class Archive
     Public Sub Test(w As Work)
         EnsurePassword(w)
         w.Stage = T("Έλεγχος", "Testing")
-        If _other IsNot Nothing Then Outside(Sub() _other.Test(w, SourcePath, Password, Info)) : Return
-        Finish(w, Seven.Run(w, {"t", "--", WorkPath}, Password))
+        If _other IsNot Nothing Then Outside(Sub() w.Timed(SpeedKey() & ":test", Load(), Function()
+                                                                                                    _other.Test(w, SourcePath, Password, Info)
+                                                                                                    Return True
+                                                                                                End Function)) : Return
+        Finish(w, w.Timed(SpeedKey() & ":test", Load(), Function() Seven.Run(w, {"t", "--", WorkPath}, Password), Function(x) x.Code = 0))
     End Sub
 
     ' ---------------------------------------------------------------- changes (zip, 7z, tar, wim)

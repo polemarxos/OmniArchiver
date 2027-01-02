@@ -55,6 +55,29 @@ Public Class Settings
         End Try
     End Sub
 
+    ''' <summary>
+    ''' How fast this computer was in earlier jobs, for the time left: numbers only, no names. Another window of the program
+    ''' may have written in the meantime; then the last one wins, which costs nothing but a little knowledge.
+    ''' </summary>
+    Public Shared Sub KeepSpeeds()
+        If Not Persist Then Return
+        Dim ours = Path.Combine(Folder, "speeds.txt"), engine = Path.Combine(Folder, "speeds-omni.txt")
+        Try
+            If File.Exists(ours) Then Speeds.Load(File.ReadAllText(ours))
+            If File.Exists(engine) Then OmniEngine.Speeds = File.ReadAllText(engine)
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+        End Try
+        AddHandler Speeds.Changed, Sub() Write(ours, Speeds.Save())
+        AddHandler OmniEngine.SpeedsChanged, Sub() Write(engine, OmniEngine.Speeds)
+    End Sub
+    Private Shared Sub Write(f As String, text As String)
+        Try
+            Directory.CreateDirectory(Folder)
+            File.WriteAllText(f, text)
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+        End Try
+    End Sub
+
     Public Sub Remember(file As String)
         Recent.RemoveAll(Function(r) r.Equals(file, StringComparison.OrdinalIgnoreCase))
         Recent.Insert(0, file)

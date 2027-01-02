@@ -51,7 +51,7 @@ Public Module Packer
             w.ForEachPart(q.Sources.Count, Sub(i)
                                         Dim s = q.Sources(i).TrimEnd("\"c, "/"c)
                                         made.AddRange(One(w, q, f, {s}, Formats.Free(dir, If(Directory.Exists(s), Path.GetFileName(s), Path.GetFileNameWithoutExtension(s)), f.Ext)))
-                                    End Sub)
+                                    End Sub, Function(i) SizeOf1(q.Sources(i)))
         Else
             made.AddRange(One(w, q, f, q.Sources, q.Target))
         End If
@@ -68,6 +68,11 @@ Public Module Packer
         If twin IsNot Nothing Then Throw New UserException(T("Υπάρχουν δύο με το ίδιο όνομα: «", "Two of them have the same name: """) & twin.Key & T("». Μετονόμασε το ένα.", """. Rename one of them."))
     End Sub
 
+    ''' <summary>Everything that changes the speed a lot.</summary>
+    Private Function Name1(q As PackRequest) As String
+        Return q.FormatId & ":" & q.Level & If(q.FormatId = "omni", ":" & q.Solid & ":" & q.Threads & If(q.Recovery > 0, ":r", ""), "") & If(q.Password = "", "", ":p")
+    End Function
+
     Private Function One(w As Work, q As PackRequest, f As PackFormat, sources As IReadOnlyList(Of String), target As String) As List(Of String)
         NoTwins(sources)
         Dim folder = Path.GetDirectoryName(target), mark = "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8), stage = Path.Combine(folder, mark)
@@ -80,10 +85,14 @@ Public Module Packer
             Dim whole = w.PartNow, testing = q.Test OrElse q.RemoveSources
             ' the strong levels of .omni and PAQ and ZPAQ take about as long to read back as to make
             Dim share = If(q.FormatId.Contains("paq", StringComparison.Ordinal), 0.55, If(q.FormatId = "omni" AndAlso q.Level >= 2, 0.7, 0.85))
+            w.Stage = T("Βρίσκω τα αρχεία", "Finding the files")
+            Dim load = Load1.OfDisk(w, sources), key = Name1(q)
+            Dim made1 = Speeds.Expect("pack:" & key, load).Seconds, read1 = Speeds.Expect("test:" & key, load).Seconds
+            If made1 > 0 AndAlso read1 > 0 Then share = Math.Clamp(made1 / (made1 + read1), 0.05, 0.98)
             If testing Then w.Part(whole.From, whole.From + (whole.UpTo - whole.From) * share)
             w.Stage = T("Συμπίεση", "Compressing") : w.Report(0) : w.FileName = Path.GetFileName(sources(0).TrimEnd("\"c, "/"c))
             Dim temp1 = Path.Combine(stage, Path.GetFileName(target)), missed = 0
-            Dim r = Seven.WithList(sources, Function(list) Make(w, q, f, sources, list, temp1, mark))
+            Dim r = Seven.WithList(sources, Function(list) w.Timed("pack:" & key, load, Function() Make(w, q, f, sources, list, temp1, mark), Function(x) x.Code = 0))
             If r.Code > 1 Then Throw New UserException(Seven.Explain(r))
             If r.Code = 1 Then
                 missed = Text.RegularExpressions.Regex.Matches(r.Output, "^(WARNING: |Cannot open )", Text.RegularExpressions.RegexOptions.Multiline).Count
@@ -96,10 +105,13 @@ Public Module Packer
                 w.Part(whole.From + (whole.UpTo - whole.From) * share, whole.UpTo)
                 If q.FormatId = "rarsfx" Then
                     w.Stage = T("Έλεγχος του νέου αρχείου", "Testing the new archive")
-                    Dim seen = RarTool.Test(w, files(0), q.Password)
+                    Dim seen = w.Timed("test:" & key, load, Function() RarTool.Test(w, files(0), q.Password), Function(x) x.Code = 0)
                     If seen.Code <> 0 Then Throw New UserException(T("Το νέο αρχείο δεν πέρασε τον έλεγχο: ", "The new archive failed the test: ") & Seven.Explain(seen))
                 Else
-                    TestNew(w, files(0), q.Password)
+                    w.Timed("test:" & key, load, Function()
+                                                     TestNew(w, files(0), q.Password)
+                                                     Return True
+                                                 End Function)
                 End If
                 w.Part(whole.From, whole.UpTo)
             End If
@@ -246,10 +258,15 @@ Public Module Packer
 
     ''' <summary>Another format: unpack, pack, test. The old archive goes to the Recycle Bin only if asked and only after the test.</summary>
     Public Function Convert(w As Work, file As String, q As PackRequest) As List(Of String)
-        w.Part(0, 35)
+        Dim whole = w.PartNow, most = whole.UpTo - whole.From
+        w.Part(whole.From, whole.From + most * 0.35)
         Dim a = Archive.Open(w, file), folder = Path.GetDirectoryName(a.SourcePath)
         Archive.NeedSpace(folder, a.Info.TotalSize)
         Dim stage = Path.Combine(folder, "~omniarchiver-" & Guid.NewGuid().ToString("N").Substring(0, 8))
+        Dim key = Name1(New PackRequest With {.FormatId = q.FormatId, .Level = q.Level, .Password = q.Password}), cut = 0.35
+        Dim out = Speeds.Expect(a.SpeedKey(), a.Load()).Seconds, into = Speeds.Expect("pack:" & key, a.Load()).Seconds, back = Speeds.Expect("test:" & key, a.Load()).Seconds
+        If out > 0 AndAlso into > 0 Then cut = Math.Clamp(out / (out + into + Math.Max(0, back)), 0.01, 0.95)
+        w.Part(whole.From, whole.From + most * cut)
         Try
             a.Extract(w, stage, ExtractPlace.Here, Overwrite.Replace)
             Dim inside = Directory.GetFileSystemEntries(stage).ToList()
@@ -257,7 +274,7 @@ Public Module Packer
             Dim q2 As New PackRequest With {.Sources = inside, .FormatId = q.FormatId, .Level = q.Level, .Password = q.Password, .HideNames = q.HideNames, .Test = True}
             Dim ext = Formats.ById(q.FormatId).Ext
             q2.Target = Formats.Free(folder, Formats.BaseName(file), ext)
-            w.Part(35, 100)
+            w.Part(whole.From + most * cut, whole.UpTo)
             Dim made = Create(w, q2)
             If q.RemoveSources Then Trash.Send(Pieces(a.SourcePath))
             Return made

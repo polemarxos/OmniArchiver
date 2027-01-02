@@ -1,0 +1,68 @@
+name: Compare the formats
+
+# Makes the numbers of the table in README.md, on GitHub's Windows with files anyone can download. Only by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: 'format:level, with ;'
+        default: 'zip:2;zip:4;rar:4;7z:4;omni:1;omni:2;omni:3'
+      time:
+        description: 'format:level whose time left is checked against the clock'
+        default: 'zip:4;7z:2;7z:4;rar:4;tar.xz:2;zpaq:2;arc:2;omni:1;omni:2'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: The files
+        shell: pwsh
+        run: |
+          $d = "$env:RUNNER_TEMP\sets"; mkdir $d | Out-Null; cd $env:RUNNER_TEMP
+          # the Silesia corpus, the usual yardstick
+          Invoke-WebRequest https://sun.aei.polsl.pl/~sdeor/corpus/silesia.zip -OutFile silesia.zip; Expand-Archive silesia.zip $d\silesia
+          # real Office files and real photos straight from cameras, at fixed versions
+          function Take($repo, $commit, $folder, $into, $ends, $most) {
+            git init -q $into; git -C $into remote add origin "https://github.com/$repo"; git -C $into config core.longpaths true
+            git -C $into sparse-checkout set --no-cone "/$folder/"; git -C $into fetch -q --depth 1 --filter=blob:none origin $commit; git -C $into checkout -q FETCH_HEAD
+            mkdir "$d\$into" | Out-Null; $sum = 0
+            foreach ($f in Get-ChildItem $into\$folder -Recurse -File | Where-Object { $ends -contains $_.Extension.ToLower() } | Sort-Object FullName) {
+              if ($sum + $f.Length -gt $most) { continue }
+              $sum += $f.Length; Copy-Item -LiteralPath $f.FullName "$d\$into\$($f.Name)"
+            }
+          }
+          Take 'apache/poi' '7ad0ba02c52eeb9581c1e869c3820780df3e3357' 'test-data' 'office' @('.docx', '.xlsx', '.pptx') 100MB
+          Take 'drewnoakes/metadata-extractor-images' '81a6ae65f61d432f76da859566f71ecb78b2bc45' 'jpg' 'photos' @('.jpg') 100MB
+          Get-ChildItem $d -Directory | ForEach-Object { "$($_.Name): $((Get-ChildItem $_ -File).Count) files, $((Get-ChildItem $_ -File | Measure-Object Length -Sum).Sum) bytes" }
+
+      - name: Compare
+        shell: pwsh
+        env:
+          COMPARE_JOBS: ${{ inputs.jobs }}
+          TIME_JOBS: ${{ inputs.time }}
+        run: |
+          mkdir publish | Out-Null; ./installer/get-tools.ps1 -Target publish
+          $env:SEVEN_EXE = "$PWD\publish\tools\7zip\7z.exe"; $env:TOOLS_ROOT = "$PWD\publish\tools"; $d = "$env:RUNNER_TEMP\sets"
+          $env:RAR_SETUP = "$env:RUNNER_TEMP\winrar-x64-730.exe"; Invoke-WebRequest https://www.rarlab.com/rar/winrar-x64-730.exe -OutFile $env:RAR_SETUP
+          $env:COMPARE_OUT = "$PWD\compare.md"; $env:TIME_OUT = "$PWD\time.txt"
+          $c = Get-CimInstance Win32_Processor; "$($c.Name), $($c.NumberOfLogicalProcessors) threads" | Set-Content $env:COMPARE_OUT
+          if ($env:TIME_JOBS) {
+            $env:TIME_SETS = "$d\office;$d\photos;$d\office;$d\photos"
+            dotnet test tests/OmniArchiver.Tests/OmniArchiver.Tests.vbproj -c Release --filter "FullyQualifiedName~How_right"; $bad = $LASTEXITCODE
+            Get-Content $env:TIME_OUT
+          }
+          if ($env:COMPARE_JOBS) {
+            $env:COMPARE_SETS = "$d\silesia;$d\office;$d\photos"
+            dotnet test tests/OmniArchiver.Tests/OmniArchiver.Tests.vbproj -c Release --filter "FullyQualifiedName~CompareTests"; $bad += $LASTEXITCODE
+            Get-Content $env:COMPARE_OUT
+          }
+          if ($bad) { throw 'it did not finish' }

@@ -32,7 +32,7 @@ Public Module Program
         Lang.Greek = If(prefs.Language = "", Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName = "el", prefs.Language = "el")
         Seven.Exe = Path.Combine(AppContext.BaseDirectory, "tools", "7zip", "7z.exe")
         Toolbox.Root = Path.Combine(AppContext.BaseDirectory, "tools")
-        Shell.Quick = prefs.Quick : prefs.ForOmni()
+        Shell.Quick = prefs.Quick : prefs.ForOmni() : Settings.KeepSpeeds()
         ProgressForm.LowPriority = prefs.LowPriority
 
         ' for the installer: menu and double click on or off

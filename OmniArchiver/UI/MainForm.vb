@@ -121,7 +121,7 @@ Public Class MainForm
         Using d As New ConvertDialog(files)
             If d.ShowDialog(Me) <> DialogResult.OK Then Return
             Dim q = d.Request, made As New List(Of String)
-            If ProgressForm.Run(Me, T("Μετατροπή", "Converting"), Sub(w) w.ForEachPart(files.Length, Sub(i) made.AddRange(Packer.Convert(w, files(i), q))), True) Then
+            If ProgressForm.Run(Me, T("Μετατροπή", "Converting"), Sub(w) w.ForEachPart(files.Length, Sub(i) made.AddRange(Packer.Convert(w, files(i), q)), Function(i) New FileInfo(files(i)).Length), True) Then
                 Notify(T("Έτοιμο: ", "Ready: ") & If(made.Count = 1, Path.GetFileName(made(0)), Fmt.Files(made.Count)), T("Άνοιγμα φακέλου", "Open folder"), Sub() Shell.Reveal(made(0)))
             End If
         End Using
@@ -134,7 +134,7 @@ Public Class MainForm
                                                                                                     Catch ex As UserException
                                                                                                         bad.Add(Path.GetFileName(files(i)) & ": " & ex.Message)
                                                                                                     End Try
-                                                                                                End Sub)) Then Return
+                                                                                                End Sub, Function(i) New FileInfo(files(i)).Length)) Then Return
         If bad.Count = 0 Then
             Notify(If(files.Length = 1, Path.GetFileName(files(0)) & T(": είναι εντάξει.", ": it is fine."), T("Όλα είναι εντάξει (", "All of them are fine (") & files.Length & ")."))
         Else
@@ -219,7 +219,7 @@ Public Module Jobs
                                                                                                              Catch ex As UserException When todo.Count > 1
                                                                                                                  bad.Add(Path.GetFileName(todo(i)) & ": " & ex.Message)
                                                                                                              End Try
-                                                                                                         End Sub)) Then Return
+                                                                                                         End Sub, Function(i) New FileInfo(todo(i)).Length)) Then Return
         If bad.Count > 0 Then Notice.Show(owner, T("Δεν βγήκαν όλα", "Not everything came out"), String.Join(vbCrLf & vbCrLf, bad.Take(8)), True)
         If shown = "" Then Return
         If todo.Count > 1 Then shown = If(folder = "", Path.GetDirectoryName(shown), folder)
