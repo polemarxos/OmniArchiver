@@ -72,15 +72,24 @@ Public Class RarTests
         a.Extract(New Work(), Path.Combine(_dir, "a"), ExtractPlace.Here, Overwrite.Replace) : back(Path.Combine(_dir, "a"))
         ' a program of its own, with icon and logo; it really runs
         Dim ico = Path.Combine(_dir, "i.ico"), logo = Path.Combine(_dir, "l.png")
-        File.WriteAllBytes(ico, System.Convert.FromBase64String("AAABAAEAAQEAAAEAIAAwAAAAFgAAACgAAAABAAAAAgAAAAEAIAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD/AAAAAA=="))
-        File.WriteAllBytes(logo, System.Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+        File.WriteAllBytes(ico, System.Convert.FromBase64String("AAABAAEAICAAAAAAIACMAAAAFgAAAIlQTkcNChoKAAAADUlIRFIAAAAgAAAAIAgGAAAAc3p69AAAAFNJREFUeF5j/NCj8Z9hAAHTANoNBqMOGA2B0RBgIZQN+YuvE1KCF3zs1cQrPxoFoyEwGgKjITAaAqMhMBoCAx4CBNsDhOpzSsGAh8CoA0ZDYDQEAKFgB45qzVC/AAAAAElFTkSuQmCC"))
+        File.WriteAllBytes(logo, System.Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAF0AAAEuAgMAAACR3vaLAAAADFBMVEUUeG7////wjCgAAABICOWmAAABCklEQVR42u2UMQ7CMAxFf0PZMwAzR8kRWDgliJG5R2EvQycWKoWhjVs7UFUghkr/LXH96/zEigwQQgghhBCyFIoh3Aachi83zuP4RigCABxEWKWg+3m1u5mK5OXtVpt+XVshwATOntproRSh1ILPbuyMhYTONiYVO2MhsTMWUu2m234EsD4A8QygrqSiUP/66a2mhVKlyhkV/s1BvzT/KASdC//wWJhQ6Vz1D49GpeKMilal2l/Mo0o1o9e1HT+H0xyPJrtGL7TZaXshZt5pXtV7Ea7qHo21SEJrLZIQrYXMRDG5ml7d+/VpmxjNTkNLzl1Blc3dzuWSD2Q86v14thNCCCGEEELIAnkBFb0sVGu9JRgAAAAASUVORK5CYII="))
         Dim sfx = all.Copy()
         sfx.Title = "Δοκιμή" : sfx.Message = "Κείμενο" : sfx.Replace = 1 : sfx.Silent = 1 : sfx.Icon = ico : sfx.Logo = logo : sfx.Place = 2 : sfx.Folder = Path.Combine(_dir, "out")
         Dim exe = make("rarsfx", "b.exe", sfx, "", 0)(0), plain = Path.Combine(_dir, "rar", "Default.SFX")
         Dim start = File.ReadAllBytes(exe).AsSpan(0, CInt(New FileInfo(plain).Length)).ToArray()
         Assert.NotEqual(File.ReadAllBytes(plain), start) ' the icon is in it
+        ' the pictures of WinRAR are gone: of its three PNGs none, only our two. Wine keeps the old ones too
+        Dim pictures = Text.Encoding.Latin1.GetString(File.ReadAllBytes(exe)).Split(ChrW(&H89) & "PNG" & vbCrLf).Length - 1
+        Console.WriteLine("pictures in the exe: " & pictures)
+        If Environment.GetEnvironmentVariable("WINEPREFIX") = "" Then Assert.Equal(2, pictures)
         Using p = Process.Start(New ProcessStartInfo(exe) With {.UseShellExecute = False, .WorkingDirectory = _dir}) : Assert.True(p.WaitForExit(60000)) : Assert.Equal(0, p.ExitCode) : End Using
         back(Path.Combine(_dir, "out"))
+        ' one to look at
+        Dim sample = Environment.GetEnvironmentVariable("RAR_SAMPLE")
+        If sample <> "" Then
+            File.Copy(make("rarsfx", "s.exe", New RarOptions With {.Title = "Το πρόγραμμά μου 1.0", .Message = "Ευχαριστώ που το κατέβασες." & vbCrLf & vbCrLf & "Πάτησε «Εγκατάσταση» για να ξεκινήσει.", .Folder = "Το πρόγραμμά μου", .Place = 0, .RunAfter = "setup.exe", .Icon = ico, .Logo = logo}, "", 0)(0), sample, True)
+        End If
         ' in pieces, locked, on the command line; and one that asks for the administrator
         Dim parts = make("rarsfx", "c.exe", New RarOptions With {.SfxModule = "WinCon.SFX"}, "abc", 300000)
         Assert.True(parts.Count > 2) : Assert.EndsWith(".part1.exe", parts(0))

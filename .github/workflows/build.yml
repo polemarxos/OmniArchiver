@@ -91,9 +91,21 @@ jobs:
           RAR: ${{ inputs.rar }}
         run: |
           $env:SEVEN_EXE = "$PWD\publish\tools\7zip\7z.exe"; $env:TOOLS_ROOT = "$PWD\publish\tools"; $env:OMNI_BIG = $env:BIG
-          if ($env:RAR -eq 'true') { $env:RAR_SETUP = "$env:RUNNER_TEMP\winrar-x64-730.exe"; Invoke-WebRequest https://www.rarlab.com/rar/winrar-x64-730.exe -OutFile $env:RAR_SETUP }
+          if ($env:RAR -eq 'true') { $env:RAR_SETUP = "$env:RUNNER_TEMP\winrar-x64-730.exe"; Invoke-WebRequest https://www.rarlab.com/rar/winrar-x64-730.exe -OutFile $env:RAR_SETUP; $env:RAR_SAMPLE = "$env:RUNNER_TEMP\sample.exe" }
           dotnet test tests/OmniArchiver.Tests/OmniArchiver.Tests.vbproj -c Release --logger "console;verbosity=normal"
           if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
+
+      # an EXE made with RAR, as the one who opens it sees it
+      - name: Picture of an EXE made with RAR
+        if: inputs.rar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $p = Start-Process "$env:RUNNER_TEMP\sample.exe" -PassThru; Start-Sleep 6
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = New-Object Drawing.Bitmap ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width), ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
+          [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\shots\rar-exe.png")
+          $p.Kill()
 
       - name: Self-test of the window
         shell: pwsh
