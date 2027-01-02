@@ -9,6 +9,7 @@ Public Class Settings
     Public Property Looks As String = ""
     Public Property FormatId As String = "7z"
     Public Property Level As Integer = 4
+    Public Property Solid7z As Boolean = True
     ''' <summary>.omni has its own four levels and its own choices.</summary>
     Public Property OmniLevel As Integer = 1
     Public Property OmniSolid As Integer = 1

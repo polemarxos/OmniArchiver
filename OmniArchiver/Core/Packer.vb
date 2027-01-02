@@ -15,7 +15,7 @@ Public Class PackRequest
     ''' <summary>One archive for each file or folder.</summary>
     Public Property Separate As Boolean
     Public Property Test As Boolean
-    ''' <summary>.omni: 0 = every file by itself, 1 = alike files together, 2 = the same in the largest blocks.</summary>
+    ''' <summary>.omni and 7z: 0 = every file by itself, 1 = alike files together, 2 = the same in the largest blocks.</summary>
     Public Property Solid As Integer = 1
     ''' <summary>.omni: recovery record in percent, 0 = none.</summary>
     Public Property Recovery As Integer
@@ -70,7 +70,7 @@ Public Module Packer
 
     ''' <summary>Everything that changes the speed a lot.</summary>
     Private Function Name1(q As PackRequest) As String
-        Return q.FormatId & ":" & q.Level & If(q.FormatId = "omni", ":" & q.Solid & ":" & q.Threads & If(q.Recovery > 0, ":r", ""), "") & If(q.Password = "", "", ":p")
+        Return q.FormatId & ":" & q.Level & If(q.FormatId = "omni", ":" & q.Solid & ":" & q.Threads & If(q.Recovery > 0, ":r", ""), If(q.Solid = 0, ":each", "")) & If(q.Password = "", "", ":p")
     End Function
 
     Private Function One(w As Work, q As PackRequest, f As PackFormat, sources As IReadOnlyList(Of String), target As String) As List(Of String)
@@ -157,6 +157,7 @@ Public Module Packer
                 If q.Password <> "" Then a.Add("-mem=AES256")
             Case "7z", "sfx"
                 a.AddRange({"-t7z", mx})
+                If q.Solid = 0 Then a.Add("-ms=off")
                 If q.Password <> "" Then a.Add("-mhe=" & If(q.HideNames, "on", "off"))
                 If q.FormatId = "sfx" Then a.Add("-sfx" & SfxModule)
             Case "tar", "wim" : a.Add("-t" & q.FormatId)

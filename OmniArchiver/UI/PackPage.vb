@@ -15,6 +15,8 @@ Public Class PackPage
     Private ReadOnly _warn As Label = Theme.Txt("", 9.0F, c:=Theme.Orange), _levelNote As Label = Theme.Txt("", 9.0F, c:=Theme.Muted)
     Private Shared ReadOnly Records As Integer() = {0, 1, 2, 3, 5, 10, 15, 20, 30, 50, 100}
     Private ReadOnly _solid As ComboBox = Theme.Combo({T("Όχι, το καθένα μόνο του", "No, each by itself"), T("Ναι, τα όμοια μαζί", "Yes, alike ones together"), T("Ναι, μεγαλύτερα μπλοκ", "Yes, larger blocks")}, 1, 190)
+    ''' <summary>7z has only on and off.</summary>
+    Private ReadOnly _solid7 As ComboBox = Theme.Combo({T("Όχι, το καθένα μόνο του", "No, each by itself"), T("Ναι, όλα μαζί", "Yes, all together")}, 1, 190), _solid7Row As Control
     Private ReadOnly _record As ComboBox = Theme.Combo(Records.Select(Function(n) If(n = 0, T("Όχι", "No"), n & "%" & If(n = 5, T("  (προτείνεται)", "  (suggested)"), ""))), 0, 190)
     Private ReadOnly _cores As ComboBox = Theme.Combo({T("Όλοι", "All")}.Concat(Enumerable.Range(1, Math.Min(64, Environment.ProcessorCount)).Select(Function(n) n.ToString())), 0, 190)
     ''' <summary>Only for .omni, and only for the other formats.</summary>
@@ -131,6 +133,10 @@ Public Class PackPage
             row1.Margin = New Padding(0, 0, 0, 2) : right.Controls.Add(row1) : _forOmni.Add(row1)
             Hints.SetToolTip(l, x.Item3) : Hints.SetToolTip(box, x.Item3)
         Next
+        Dim sl = Theme.Txt("Solid"), st = T("Μικρότερο αρχείο. Χωρίς solid, ένα μόνο αρχείο βγαίνει αμέσως και μια ζημιά χτυπάει μόνο ένα.", "A smaller archive. Without solid a single file comes out at once, and damage hits only one.")
+        sl.AutoSize = False : sl.Size = New Size(124, 30) : sl.TextAlign = ContentAlignment.MiddleLeft : sl.Margin = New Padding(0)
+        _solid7.SelectedIndex = If(saved.Solid7z, 1, 0) : _solid7.Margin = New Padding(0, 2, 0, 0) : _solid7.AccessibleName = "Solid 7z" : Hints.SetToolTip(sl, st) : Hints.SetToolTip(_solid7, st)
+        _solid7Row = Line(sl, _solid7) : _solid7Row.Margin = New Padding(0, 6, 0, 2) : right.Controls.Add(_solid7Row)
         head(T("Ακόμη", "Also")) : right.Controls.Add(_each) : right.Controls.Add(_test) : right.Controls.Add(_bin)
         two.Controls.Add(right, 1, 0)
         Row(SizeType.Percent, 100).Controls.Add(two)
@@ -259,6 +265,7 @@ Public Class PackPage
         _level.SetNames(If(f.LevelNames, LevelNames()), If(omni1, _own, _usual))
         For Each c In _forOmni : c.Visible = omni1 : Next
         For Each c In _forOthers : c.Visible = Not omni1 : Next
+        _solid7Row.Visible = _id = "7z" OrElse _id = "sfx"
         For Each b In _kinds : b.Chosen = CStr(b.Tag) = If(_id = "rarsfx", "sfx", _id) : Next
         _makerRow.Visible = _id = "sfx" OrElse _id = "rarsfx" : _maker.SelectedIndex = If(_id = "rarsfx", 1, 0) : _rarButton.Visible = _id = "rar" OrElse _id = "rarsfx" : RarLabel()
         Dim other = Not _kinds.Any(Function(b) b.Chosen)
@@ -301,7 +308,7 @@ Public Class PackPage
         If name.EndsWith(f.Ext, StringComparison.OrdinalIgnoreCase) Then name = name.Substring(0, name.Length - f.Ext.Length)
         If Not Path.IsPathFullyQualified(folder) Then Notice.Show(Main, T("Διάλεξε πού θα μπει", "Choose where to put it"), T("Γράψε φάκελο κάτω ή πάτησε «…».", "Type a folder below or press ""…"".")) : Return
         If Not _each.Checked AndAlso (name = "" OrElse name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) Then Notice.Show(Main, T("Το όνομα δεν γίνεται", "The name is not possible"), T("Γράψε ένα όνομα χωρίς \ / : * ? "" < > |", "Type a name without \ / : * ? "" < > |")) : Return
-        Dim q As New PackRequest With {.Sources = _files.Select(Function(x) x.Path).ToList(), .FormatId = _id, .Level = _level.Value, .Solid = _solid.SelectedIndex, .Recovery = Records(_record.SelectedIndex), .Threads = _cores.SelectedIndex, .HideNames = _hide.Checked, .Separate = _each.Checked, .Rar = If(_id = "rarsfx", _sfx, If(_id = "rar", _rar, Nothing)), .Test = _test.Checked, .RemoveSources = _bin.Checked,
+        Dim q As New PackRequest With {.Sources = _files.Select(Function(x) x.Path).ToList(), .FormatId = _id, .Level = _level.Value, .Solid = If(_id = "omni", _solid.SelectedIndex, _solid7.SelectedIndex), .Recovery = Records(_record.SelectedIndex), .Threads = _cores.SelectedIndex, .HideNames = _hide.Checked, .Separate = _each.Checked, .Rar = If(_id = "rarsfx", _sfx, If(_id = "rar", _rar, Nothing)), .Test = _test.Checked, .RemoveSources = _bin.Checked,
             .Target = Path.Combine(folder, name & f.Ext), .VolumeBytes = If(f.Volumes, {0L, 25L << 20, 100L << 20, 700L << 20, (4L << 30) - 1, _custom}(_split.SelectedIndex), 0)}
         If f.Password Then
             Try
@@ -317,6 +324,7 @@ Public Class PackPage
             s.OmniLevel = q.Level : s.OmniSolid = q.Solid : s.OmniRecovery = q.Recovery : s.OmniThreads = q.Threads : s.ForOmni()
         Else
             s.Level = q.Level
+            If _id = "7z" OrElse _id = "sfx" Then s.Solid7z = q.Solid > 0
         End If
         s.Save()
         If Main.Pack(q) Then Clear()

@@ -328,6 +328,16 @@ Public Class CoreTests
         Assert.True(UpdateLogic.IsNewer(UpdateLogic.ParseVersion("1.10.0"), New Version(1, 9, 9, 0)))
         Assert.Equal("ab", UpdateLogic.HashFromSums("AB  x.zip" & vbLf & "cd  y.zip", "x.zip"))
     End Sub
+    <Fact> Public Sub Solid_only_when_wanted()
+        For i = 1 To 4 : Put("s/" & i & ".txt", String.Concat(Enumerable.Repeat("line " & i & vbLf, 3000))) : Next
+        For Each on1 In {0, 1}
+            Dim a = Archive.Open(New Work(), Pack("7z", Sub(q)
+                                                          q.Sources = New List(Of String) From {P("s")} : q.Solid = on1
+                                                      End Sub, "solid" & on1), "")
+            Assert.Equal(on1 = 1, a.Info.Solid)
+        Next
+    End Sub
+
     <Fact> Public Sub UpdatesBetaOnlyForBeta()
         Dim json = "[{""tag_name"":""1.9.0"",""draft"":true,""prerelease"":false},{""tag_name"":""1.2.0"",""draft"":false,""prerelease"":true},{""tag_name"":""v1.1.0"",""draft"":false,""prerelease"":false}]"
         Using d = Text.Json.JsonDocument.Parse(json)

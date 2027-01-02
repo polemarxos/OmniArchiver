@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0
+
+- 7z: choose whether the archive is solid (all files together, smaller) or not (each by itself, quicker to take out a single file)
+
 ## 1.5.0
 
 - RAR without installing WinRAR: download WinRAR from its official page and give OmniArchiver that file once (Settings > RAR, or Compress > Others > RAR). It keeps a copy of Rar.exe in its own folder. An installed WinRAR still works too
