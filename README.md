@@ -25,19 +25,19 @@ Windows app (VB.NET, .NET 10) that opens, makes and converts archives. Two big t
 
 ## How small, how fast
 
-Measured on GitHub's Windows (4 threads of a Xeon Platinum 8573C), every file unpacked and compared, with files anyone can download: [compare.yml](.github/workflows/compare.yml) makes this table again.
+Measured on 2 January 2027 with engine 0.8.0 on GitHub's Windows (4 threads of an AMD EPYC 9V45), every file unpacked and compared, with files anyone can download: [compare.yml](.github/workflows/compare.yml) makes this table again.
 
 | | [Silesia corpus](https://data-compression.info/Corpora/SilesiaCorpus/index.html)<br>212 MB, texts, programs, databases | 656 Office files<br>58 MB, docx, xlsx, pptx | 44 photos from cameras<br>105 MB, jpg |
 |---|---|---|---|
-| ZIP, normal | 65.6 MB · 12 s / 1 s | 49.8 MB · 1 s / 1 s | 104.4 MB · 1 s / 1 s |
-| ZIP, highest | 64.7 MB · 72 s / 1 s | 49.7 MB · 8 s / 1 s | 104.2 MB · 14 s / 1 s |
-| RAR 7.30, highest | 53.1 MB · 17 s / 1 s | 47.9 MB · 3 s / 1 s | 104.5 MB · 5 s / 1 s |
-| 7-Zip 26.07, Ultra | 48.7 MB · 69 s / 2 s | 43.1 MB · 5 s / 1 s | 104.2 MB · 10 s / 2 s |
-| **.omni, Fast** | **43.7 MB** · 56 s / 8 s | **25.6 MB** · 61 s / 10 s | **82.0 MB** · 31 s / 15 s |
-| **.omni, Normal** | **38.0 MB** · 231 s / 121 s | **23.1 MB** · 245 s / 121 s | **82.0 MB** · 31 s / 16 s |
-| **.omni, Highest** | **35.9 MB** · 421 s / 231 s | **22.0 MB** · 459 s / 256 s | **80.7 MB** · 157 s / 81 s |
+| ZIP, normal | 65.6 MB · 7 s / 1.4 s | 49.8 MB · 0.5 s / 0.4 s | 104.4 MB · 1 s / 0.3 s |
+| ZIP, highest | 64.7 MB · 39 s / 0.8 s | 49.7 MB · 5 s / 0.4 s | 104.2 MB · 10 s / 1 s |
+| RAR 7.30, highest | 53.1 MB · 11 s / 0.5 s | 47.9 MB · 2 s / 0.5 s | 104.5 MB · 5 s / 0.6 s |
+| 7-Zip 26.07, Ultra | 48.7 MB · 41 s / 1.4 s | 43.1 MB · 4 s / 0.8 s | 104.2 MB · 9 s / 1.5 s |
+| **.omni, Fast** | **44.4 MB** · 28 s / 4 s | **25.8 MB** · 31 s / 6 s | **82.3 MB** · 21 s / 10 s |
+| **.omni, Normal** | **38.4 MB** · 120 s / 64 s | **23.3 MB** · 98 s / 49 s | **82.3 MB** · 21 s / 10 s |
+| **.omni, Highest** | **36.6 MB** · 214 s / 110 s | **22.3 MB** · 171 s / 90 s | **81.0 MB** · 100 s / 48 s |
 
-Size, then time to pack / to unpack. So .omni makes the smallest files, and most of all with Office files and photos, which the others hardly shrink. It pays with time: with Office files it is many times slower than the others, and everything unpacks slower. ZIP and 7z open everywhere, .omni only here.
+Size, then time to pack / to unpack. So .omni makes the smallest files, and most of all with Office files and photos, which the others hardly shrink. It pays with time: with Office files it is many times slower than the others, and everything unpacks slower. With more cores .omni gets faster; it then works in smaller blocks, which costs up to about 3 % of the size. ZIP and 7z open everywhere, .omni only here.
 
 ## For other programs
 
