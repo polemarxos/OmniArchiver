@@ -23,6 +23,12 @@ Windows app (VB.NET, .NET 10) that opens, makes and converts archives. Two big t
 ![Compress](docs/compress.png)
 ![Compress to .omni](docs/omni.png)
 
+## On Android
+
+OmniArchiver is also an [app for Android](android/README.md) (10 or newer): it opens the same archives except ARC and PEA, and makes .omni, ZIP and 7z. A .omni file from the PC opens on the phone, and the other way round with version 1.5.0 or newer on the PC.
+
+<img src="docs/android-home-en.png" width="200" alt="Home"> <img src="docs/android-pack-en.png" width="200" alt="Compress">
+
 ## How small, how fast
 
 Measured on 2 January 2027 with engine 0.8.0 on GitHub's Windows (4 threads of an AMD EPYC 9V45), every file unpacked and compared, with files anyone can download: [compare.yml](.github/workflows/compare.yml) makes this table again.
@@ -46,6 +52,8 @@ Any program can make and open .omni: start `OmniArchiver.exe --pack omni:1 <file
 ## Install
 
 Download it from the [releases](https://github.com/polemarxos/OmniArchiver/releases). `OmniArchiver-Setup-x.y.z.exe`: choose whether it is only for you (no administrator needed) or for everyone, and the folder. Or unzip `OmniArchiver-win-x64.zip` anywhere and run `OmniArchiver.exe`. Windows 10/11 x64, nothing else to install.
+
+Android: download `OmniArchiver.apk` and open it. Android asks once to allow the browser to install apps.
 
 ## Build
 

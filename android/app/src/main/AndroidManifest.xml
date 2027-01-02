@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <application android:name=".App" android:label="OmniArchiver" android:icon="@mipmap/ic_launcher" android:theme="@style/App" android:allowBackup="false" android:requestLegacyExternalStorage="true" android:supportsRtl="true" android:largeHeap="true" tools:targetApi="36">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter android:label="@string/open_with"><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="content" /><data android:scheme="file" />
+                <data android:mimeType="application/zip" /><data android:mimeType="application/x-zip-compressed" /><data android:mimeType="application/x-7z-compressed" /><data android:mimeType="application/vnd.rar" /><data android:mimeType="application/rar" /><data android:mimeType="application/x-rar-compressed" /><data android:mimeType="application/x-tar" /><data android:mimeType="application/gzip" /><data android:mimeType="application/x-gzip" /><data android:mimeType="application/x-bzip2" /><data android:mimeType="application/x-xz" /><data android:mimeType="application/zstd" /><data android:mimeType="application/x-iso9660-image" /><data android:mimeType="application/vnd.ms-cab-compressed" /><data android:mimeType="application/x-lzh" /><data android:mimeType="application/x-ace-compressed" /><data android:mimeType="application/octet-stream" /></intent-filter>
+            <intent-filter android:label="@string/pack_with"><action android:name="android.intent.action.SEND" /><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
+        </activity>
+        <service android:name=".JobService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Packing and unpacking archives that the user started" /></service>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="com.polemarxos.omniarchiver.files" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" /></provider>
+    </application>
+</manifest>

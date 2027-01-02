@@ -1,0 +1,24 @@
+OmniArchiver for Android. Copyright (c) 2027 polemarxos.
+
+.omni
+libomni.so, the engine of the .omni format, is OmniArchiver's own. Its source is not public. It uses sse2neon (MIT, https://github.com/DLTcollab/sse2neon).
+
+7-Zip 26.07
+Copyright (c) 1999-2026 Igor Pavlov. GNU LGPL, parts BSD; the code that opens RAR has the unRAR restriction: it may not be used to make a RAR compatible archiver. https://7-zip.org
+
+zpaq 7.15
+Matt Mahoney. Public domain, parts MIT. http://mattmahoney.net/zpaq
+
+lpaq8 and paq8o
+Matt Mahoney, Alexander Ratushnyak and others. GNU GPL 2 or later. Separate programs, only used to open such files. Source with our small changes: the folder "third-party" of the app's repository, and http://mattmahoney.net/dc
+
+ACE
+Written after acefile, Copyright (c) 2017-2026 Daniel Roethlisberger and contributors, 2-clause BSD licence:
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE LIABLE FOR ANY DAMAGES ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE.
+
+Brotli
+Copyright (c) Google Inc. MIT. https://github.com/google/brotli
+
+Android, Jetpack Compose, Kotlin
+Google, JetBrains. Apache 2.0.
