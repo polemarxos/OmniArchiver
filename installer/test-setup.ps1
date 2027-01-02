@@ -4,7 +4,9 @@ $ErrorActionPreference = 'Stop'
 $key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{3C9E51A7-08BD-4F26-B1D4-6A72E0F95C18}_is1'
 $mine = "$env:LOCALAPPDATA\Programs\OmniArchiver"; $moved = "$env:LOCALAPPDATA\Chosen folder\OmniArchiver"; $all = "$env:ProgramFiles\OmniArchiver"
 function Install($options) {
-  $p = Start-Process $Setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $options" -PassThru -Wait
+  $p = Start-Process $Setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$env:TEMP\setup.log`" $options" -PassThru
+  # a Setup that waits for something would hold up the build: what it said last, and what is running
+  if (!$p.WaitForExit(120000)) { Get-Content "$env:TEMP\setup.log" -Tail 30; Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-30) } | Format-Table Name, CommandLine -Wrap | Out-String -Width 250; throw "Setup $options did not end" }
   if ($p.ExitCode -ne 0) { throw "Setup $options ended with $($p.ExitCode)" }
 }
 function Check($step, $there, $root) {

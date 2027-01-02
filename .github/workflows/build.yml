@@ -105,7 +105,7 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = New-Object Drawing.Bitmap ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width), ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
           [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\shots\rar-exe.png")
-          $p.Kill()
+          $p.Kill(); Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'rar|sample|seed' } | Format-List Name, CommandLine
 
       - name: Self-test of the window
         shell: pwsh
@@ -164,6 +164,7 @@ jobs:
           Get-ChildItem *.exe, *.zip | Format-Table Name, Length
 
       - name: Install, move, install for everyone, uninstall
+        timeout-minutes: 8
         shell: pwsh
         run: ./installer/test-setup.ps1 -Setup "$PWD\OmniArchiver-Setup-${{ steps.ver.outputs.version }}.exe"
 
