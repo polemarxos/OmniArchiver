@@ -31,6 +31,15 @@ Public Class TimeTests
             Assert.InRange(Play("t", Some(".txt", 100), 120, 0.6, False), 120 * 0.4 * 0.85, 120 * 0.4 * 1.15)
             ' three times as much
             Assert.InRange(Play("t", Some(".txt", 300), 180, 0.02, False), 150, 190)
+            ' a tool that stands at 99 % for half of its time
+            For Each last In {True, False}
+                Dim now = 0.0, c As New Course("stays", Some(".bin", 50), 0, 100, Function() now)
+                While now < 20
+                    now += 0.1 : c.Saw(Math.Min(99, now * 9.9))
+                    If Not last Then Assert.InRange(c.Left(), 20 - now - 1.5, 20 - now + 1.5)
+                End While
+                c.Finished()
+            Next
             ' something else entirely: another format, or a size that says nothing
             Assert.Equal(-1.0, Play("other", Some(".txt", 100), 60, 0.5, False))
             ' films go at another speed: once they are known too, each has its own
@@ -106,6 +115,7 @@ Public Class TimeTests
                     Next
                     File.AppendAllText(log, line & vbLf)
                 Next
+                If id = "omni" Then File.AppendAllText(log, "engine: " & String.Join("; ", OmniEngine.Speeds.Split(vbLf)) & vbLf)
                 Directory.Delete(dir, True)
             Next
         Next

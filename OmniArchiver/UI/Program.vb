@@ -52,6 +52,7 @@ Public Module Program
         Dim verb = If(args.Length > 0 AndAlso args(0).StartsWith("--", StringComparison.Ordinal), args(0), "")
         Dim files = If(at >= 0, New List(Of String), args.Where(Function(a) Not a.StartsWith("--", StringComparison.Ordinal) AndAlso (File.Exists(a) OrElse Directory.Exists(a))).Select(Function(a) Path.GetFullPath(a)).ToList())
         Dim quick = If(verb = "--pack" AndAlso args.Length > 1, args(1), "")
+        If files.Count = 0 AndAlso {"--pack", "--extract", "--extract-to"}.Contains(verb) Then Return 1
         If files.Count = 1 AndAlso {"--pack", "--add", "--extract", "--extract-to"}.Contains(verb) Then
             files = Shell.Gather(verb & quick, files)
             If files Is Nothing Then Return 0
@@ -59,13 +60,13 @@ Public Module Program
         Try
             If files.Count > 0 Then
                 Select Case verb
-                    Case "--pack" : Jobs.QuickPack(files, quick) : Return 0
-                    Case "--extract" : Jobs.Extract(Nothing, files, "", ExtractPlace.Smart, prefs) : Return 0
+                    Case "--pack" : Return If(Jobs.QuickPack(files, quick), 0, 1)
+                    Case "--extract" : Return If(Jobs.Extract(Nothing, files, "", ExtractPlace.Smart, prefs), 0, 1)
                     Case "--extract-to"
                         Using d As New ExtractDialog(files) With {.StartPosition = FormStartPosition.CenterScreen, .ShowInTaskbar = True}
-                            If d.ShowDialog() = DialogResult.OK Then Jobs.Extract(Nothing, files, d.Folder, d.Place, prefs)
+                            If d.ShowDialog() <> DialogResult.OK Then Return 1
+                            Return If(Jobs.Extract(Nothing, files, d.Folder, d.Place, prefs), 0, 1)
                         End Using
-                        Return 0
                 End Select
             End If
             Updater.RemoveOld() : Temp.CleanOld()

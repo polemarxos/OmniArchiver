@@ -150,7 +150,15 @@ Public Class Work
     ''' <summary>Seconds left of everything, -1 = not known that way: the parts that follow take as long as their share says.</summary>
     Public Function LeftByPart() As Double
         Dim s = PartLeft, p = Percent, from = _from, span = _span, c = _course
-        If s < 0 AndAlso c IsNot Nothing AndAlso p >= 0 Then s = c.Left() : from = c.From : span = c.Span
+        If c IsNot Nothing AndAlso p >= 0 Then
+            Dim learned = c.Left()
+            If s < 0 Then
+                s = learned : from = c.From : span = c.Span
+            ElseIf learned > 0 AndAlso s > 0 AndAlso c.From = from AndAlso c.Span = span Then
+                ' both know something: the more this job is like an earlier one, the more the earlier one counts
+                s = Math.Exp(Math.Log(s) * (1 - c.Sure * c.Sure) + Math.Log(learned) * c.Sure * c.Sure)
+            End If
+        End If
         Dim done = If(span > 0, (p - from) / span, 0)
         If s < 0 OrElse p < 0 OrElse span <= 0 OrElse done < 0 Then Return -1
         Return s + s / Math.Max(0.02, 1 - done) * Math.Max(0, 100 - from - span) / span

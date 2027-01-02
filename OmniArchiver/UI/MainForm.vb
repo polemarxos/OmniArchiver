@@ -206,7 +206,8 @@ End Class
 
 ''' <summary>Jobs that run also without the main window, from the right-click menu.</summary>
 Public Module Jobs
-    Public Sub Extract(owner As MainForm, files As IReadOnlyList(Of String), folder As String, place As ExtractPlace, prefs As Settings)
+    ''' <summary>True when everything came out.</summary>
+    Public Function Extract(owner As MainForm, files As IReadOnlyList(Of String), folder As String, place As ExtractPlace, prefs As Settings) As Boolean
         Dim shown = "", count = 0, bad As New List(Of String)
         ' pieces of one archive that were selected together are one job
         Dim todo = files.Select(Function(f) Formats.FirstVolume(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
@@ -219,20 +220,21 @@ Public Module Jobs
                                                                                                              Catch ex As UserException When todo.Count > 1
                                                                                                                  bad.Add(Path.GetFileName(todo(i)) & ": " & ex.Message)
                                                                                                              End Try
-                                                                                                         End Sub, Function(i) New FileInfo(todo(i)).Length)) Then Return
+                                                                                                         End Sub, Function(i) New FileInfo(todo(i)).Length)) Then Return False
         If bad.Count > 0 Then Notice.Show(owner, T("Δεν βγήκαν όλα", "Not everything came out"), String.Join(vbCrLf & vbCrLf, bad.Take(8)), True)
-        If shown = "" Then Return
+        If shown = "" Then Return False
         If todo.Count > 1 Then shown = If(folder = "", Path.GetDirectoryName(shown), folder)
         If owner IsNot Nothing Then owner.Extracted(shown, count) Else If prefs.OpenFolder AndAlso folder <> "" Then Shell.Reveal(shown)
-    End Sub
+        Return bad.Count = 0
+    End Function
 
     ''' <summary>"Compress to …": no questions, the archive appears next to the files.</summary>
-    Public Sub QuickPack(files As List(Of String), quick As String)
+    Public Function QuickPack(files As List(Of String), quick As String) As Boolean
         Dim first = files(0).TrimEnd("\"c), dir = Path.GetDirectoryName(first)
-        If dir Is Nothing Then Notice.Show(Nothing, T("Όχι ολόκληρος δίσκος", "Not a whole drive"), T("Διάλεξε φακέλους μέσα από τον δίσκο.", "Choose folders inside the drive.")) : Return
+        If dir Is Nothing Then Notice.Show(Nothing, T("Όχι ολόκληρος δίσκος", "Not a whole drive"), T("Διάλεξε φακέλους μέσα από τον δίσκο.", "Choose folders inside the drive.")) : Return False
         Dim name = If(files.Count = 1, If(Directory.Exists(first), Path.GetFileName(first), Path.GetFileNameWithoutExtension(first)), Path.GetFileName(dir))
         If name = "" Then name = T("Αρχεία", "Files")
         Dim p = Shell.QuickParts(quick)
-        ProgressForm.Run(Nothing, T("Συμπίεση", "Compressing"), Sub(w) Packer.Create(w, New PackRequest With {.Sources = files, .FormatId = p.Id, .Level = p.Level, .Target = Formats.Free(dir, name, Formats.ById(p.Id).Ext)}), True)
-    End Sub
+        Return ProgressForm.Run(Nothing, T("Συμπίεση", "Compressing"), Sub(w) Packer.Create(w, New PackRequest With {.Sources = files, .FormatId = p.Id, .Level = p.Level, .Target = Formats.Free(dir, name, Formats.ById(p.Id).Ext)}), True)
+    End Function
 End Module

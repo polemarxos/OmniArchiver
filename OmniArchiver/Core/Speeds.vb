@@ -3,18 +3,20 @@ Imports System.IO
 
 ''' <summary>What is being packed or unpacked, as far as it matters for the time: how much, how many files, and of what kind.</summary>
 Public Class Load1
-    Public Const Kinds As Integer = 5
+    Public Const Kinds As Integer = 7
     Public Property Bytes As Long
     Public Property Files As Integer
-    ''' <summary>Share of each kind, together 1: small already, text, programs, pictures and sound without compression, the rest.</summary>
+    ''' <summary>Share of each kind, together 1: JPG, packed like ZIP, packed otherwise, text, programs, pictures and sound without compression, the rest.</summary>
     Public ReadOnly Property Share As Double() = New Double(Kinds - 1) {}
     Private ReadOnly _sum As Double() = New Double(Kinds - 1) {}
 
     Private Shared ReadOnly _kind As Dictionary(Of String, Integer) = Lists()
     Private Shared Function Lists() As Dictionary(Of String, Integer)
         Dim all As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase), i = 0
-        For Each s In {"jpg jpeg jpe heic heif avif webp png gif mp3 m4a aac ogg opus flac wma ape mp4 m4v mkv avi mov wmv webm mpg mpeg ts vob 3gp zip 7z rar gz tgz bz2 xz zst br lz4 cab arj lzh ace arc zpaq pea omni docx xlsx pptx odt ods odp epub jar apk msix appx whl crx xpi pdf cbz cbr msi iso img vhdx dmg",
-                       "txt csv tsv log md rtf htm html xhtml xml json yaml yml ini cfg conf inf reg js ts css scss c h cpp hpp cc cs vb java kt py rb php go rs swift sh bat cmd ps1 sql tex srt vtt ass svg po resx vbproj csproj sln",
+        For Each s In {"jpg jpeg jpe",
+                       "zip docx xlsx pptx odt ods odp epub jar apk msix appx whl crx xpi cbz gz tgz png pdf",
+                       "heic heif avif webp gif mp3 m4a aac ogg opus flac wma ape mp4 m4v mkv avi mov wmv webm mpg mpeg ts vob 3gp 7z rar bz2 xz zst br lz4 cab arj lzh ace arc zpaq pea omni cbr msi iso img vhdx dmg",
+                       "txt csv tsv log md rtf htm html xhtml xml json yaml yml ini cfg conf inf reg js css scss c h cpp hpp cc cs vb java kt py rb php go rs swift sh bat cmd ps1 sql tex srt vtt ass svg po resx vbproj csproj sln",
                        "exe dll sys ocx so dylib lib a o obj pyd node com scr drv pdb bin",
                        "bmp tif tiff wav aif aiff raw dng cr2 nef arw psd ppm pgm tga"}
             For Each e In s.Split(" "c) : all.TryAdd("." & e, i) : Next
@@ -66,11 +68,11 @@ End Class
 ''' it rushes through some files and crawls through others. Holds no names, only sizes, kinds and times.
 ''' </summary>
 Public Module Speeds
-    Public Const Points As Integer = 10
+    Public Const Points As Integer = 20
     Private Const Most As Integer = 16
     Private Class Entry
         Public Key As String = "", Bytes As Long, Files As Integer, Share As Double() = {}, Seconds As Double
-        ''' <summary>Part of the time gone at 10 %, 20 % … 90 %.</summary>
+        ''' <summary>Percent / 100 shown when 1/20, 2/20 … 19/20 of the time was gone.</summary>
         Public Curve As Double() = {}
     End Class
     Private ReadOnly _all As New List(Of Entry)
@@ -147,14 +149,16 @@ End Module
 Public Class Course
     Public ReadOnly Property From As Double
     Public ReadOnly Property Span As Double
+    ''' <summary>1 = the same was done before, near 0 = only something far from it.</summary>
+    Public ReadOnly Property Sure As Double
     Private ReadOnly _key As String, _load As Load1, _clock As Func(Of Double), _start As Double
-    Private ReadOnly _seconds As Double, _curve As Double(), _sure As Double
+    Private ReadOnly _seconds As Double, _curve As Double()
     Private ReadOnly _seen As New List(Of (At As Double, P As Double))
 
     Public Sub New(key As String, d As Load1, from As Double, span As Double, clock As Func(Of Double))
         _key = key : _load = d : Me.From = from : Me.Span = span : _clock = clock : _start = clock()
         Dim x = Speeds.Expect(key, d)
-        _seconds = x.Seconds : _curve = x.Curve : _sure = x.Sure
+        _seconds = x.Seconds : _curve = x.Curve : Sure = x.Sure
     End Sub
 
     ''' <summary>p = percent of this step.</summary>
@@ -172,12 +176,16 @@ Public Class Course
         SyncLock _seen
             If _seen.Count > 0 Then last = _seen(_seen.Count - 1)
         End SyncLock
-        Dim i = Math.Min(Speeds.Points - 1, CInt(Math.Floor(last.P / 100 * Speeds.Points)))
-        Dim x = _curve(i) + (_curve(i + 1) - _curve(i)) * (last.P / 100 * Speeds.Points - i)
+        ' the part of the time that was gone when an earlier job first came as far as this. Some tools rush to 99 % and stay there
+        Dim i = 0, share = last.P / 100, x = 0.0
+        If share > 0 Then
+            While i < Speeds.Points - 1 AndAlso _curve(i + 1) < share : i += 1 : End While
+            x = Math.Min(1, (i + If(_curve(i + 1) > _curve(i), (share - _curve(i)) / (_curve(i + 1) - _curve(i)), 0)) / Speeds.Points)
+        End If
         ' first what the earlier jobs say, then more and more what this one shows
         Dim all = _seconds
         If x > 0.01 Then
-            Dim trust = Math.Min(1, x / (0.1 + 0.5 * _sure))
+            Dim trust = Math.Min(1, x / (0.1 + 0.5 * Sure))
             all = Math.Exp(Math.Log(_seconds) * (1 - trust) + Math.Log(last.At / x) * trust)
         End If
         ' a step that is late is not over: something is always left
@@ -186,16 +194,23 @@ Public Class Course
 
     Public Sub Finished()
         Dim total = _clock() - _start
-        If total < 1.5 OrElse _load Is Nothing OrElse _load.Bytes <= 0 OrElse _load.Files <= 0 Then Return
+        If total < 0.5 OrElse _load Is Nothing OrElse _load.Bytes <= 0 OrElse _load.Files <= 0 Then Return
         Dim c(Speeds.Points - 2) As Double
         SyncLock _seen
-            Dim pts = {(At:=0.0, P:=0.0)}.Concat(_seen).Append((total, 100.0)).ToList(), k = 0
+            Dim pts = {(At:=0.0, P:=0.0)}.Concat(_seen).ToList(), k = 0
             For i = 1 To Speeds.Points - 1
-                Dim want = i * 100.0 / Speeds.Points
-                While pts(k + 1).P < want : k += 1 : End While
-                c(i - 1) = Math.Clamp((pts(k).At + (pts(k + 1).At - pts(k).At) * (want - pts(k).P) / (pts(k + 1).P - pts(k).P)) / total, 0, 1)
+                Dim at = total * i / Speeds.Points
+                While k < pts.Count - 1 AndAlso pts(k + 1).At <= at : k += 1 : End While
+                ' between two steps of the percent; after the last one it stands still
+                Dim p = pts(k).P
+                If k < pts.Count - 1 Then p += (pts(k + 1).P - p) * (at - pts(k).At) / Math.Max(0.001, pts(k + 1).At - pts(k).At)
+                c(i - 1) = Math.Clamp(p / 100, 0, 1)
             Next
         End SyncLock
+        ' the engine of .omni learns too: what it called 30 % while it knew nothing is another 30 % next time, and then close to the clock
+        If _key.Contains("omni") AndAlso Sure < 0.5 Then
+            For i = 0 To c.Length - 1 : c(i) = (i + 1) / Speeds.Points : Next
+        End If
         Speeds.Learn(_key, _load, total, c)
     End Sub
 End Class

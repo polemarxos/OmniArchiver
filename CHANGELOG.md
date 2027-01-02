@@ -5,6 +5,11 @@
 - RAR without installing WinRAR: download WinRAR from its official page and give OmniArchiver that file once (Settings > RAR, or Compress > Others > RAR). It keeps a copy of Rar.exe in its own folder. An installed WinRAR still works too
 - EXE with RAR: choose "Made with RAR" and set everything WinRAR offers: folder, programs to run before and after, silent and temporary mode, updating, texts, license, icon and logo, shortcuts, files to delete, administrator rights, kind of EXE. The choices can be saved and opened again
 - RAR archives: solid, recovery record, dictionary, identical files once, BLAKE2 and lock
+- Time left: the program remembers how long each format took on this computer and how its percent moved, so from the second time on the time is shown at once and is much closer. Only sizes, kinds of files and times are kept (speeds.txt in the settings folder), no names
+- Several archives in one job: each part of the bar is as long as its archive is big
+- .omni: engine 0.7.0, the format is the same
+- For other programs: docs/omni.md explains how to make and open .omni, and --pack and --extract return an exit code
+- Converting several files: the percent no longer goes back to the start at every file
 
 ## 1.4.1
 
