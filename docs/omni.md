@@ -1,6 +1,6 @@
 # Using .omni from other programs
 
-Everything here belongs to engine 0.7.0, which comes with OmniArchiver 1.5.0. **The engine is experimental:** before its version 1.0 the format and these functions may still change, and then older archives may need the older engine.
+Everything here belongs to engine 0.8.0, which comes with OmniArchiver 1.5.0. **The engine is experimental:** before its version 1.0 the format and these functions may still change, and then older archives may need the older engine.
 
 There are three ways, from the easiest to the one that gives the most.
 

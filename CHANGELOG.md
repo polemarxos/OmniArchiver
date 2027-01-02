@@ -7,7 +7,7 @@
 - RAR archives: solid, recovery record, dictionary, identical files once, BLAKE2 and lock
 - Time left: the program remembers how long each format took on this computer and how its percent moved, so from the second time on the time is shown at once and is much closer. Only sizes, kinds of files and times are kept (speeds.txt in the settings folder), no names
 - Several archives in one job: each part of the bar is as long as its archive is big
-- .omni: engine 0.7.0, the format is the same
+- .omni: much faster on computers with many cores, which were mostly idle before. Archives made with this version need this version; older archives open as before (engine 0.8.0)
 - For other programs: docs/omni.md explains how to make and open .omni, and --pack and --extract return an exit code
 - Converting several files: the percent no longer goes back to the start at every file
 
