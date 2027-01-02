@@ -93,7 +93,7 @@ Public Module Speeds
             For Each e In _all
                 If e.Key <> key Then Continue For
                 Dim f = Far(e, d)
-                If f > 1.5 Then Continue For
+                If f > 0.8 Then Continue For
                 Dim g = 1 / ((f + 0.03) * (f + 0.03))
                 near = Math.Min(near, f) : sum += g : speed += g * Math.Log(e.Seconds / e.Bytes)
                 For i = 1 To Points - 1 : c(i) += g * e.Curve(i - 1) : Next
@@ -177,11 +177,9 @@ Public Class Course
             If _seen.Count > 0 Then last = _seen(_seen.Count - 1)
         End SyncLock
         ' the part of the time that was gone when an earlier job first came as far as this. Some tools rush to 99 % and stay there
-        Dim i = 0, share = last.P / 100, x = 0.0
-        If share > 0 Then
-            While i < Speeds.Points - 1 AndAlso _curve(i + 1) < share : i += 1 : End While
-            x = Math.Min(1, (i + If(_curve(i + 1) > _curve(i), (share - _curve(i)) / (_curve(i + 1) - _curve(i)), 0)) / Speeds.Points)
-        End If
+        ' (then the percent fits many moments, and the one nearest to the clock counts)
+        Dim share = last.P / 100, x = 0.0
+        If share > 0 Then x = Math.Clamp(last.At / _seconds, Moment(share - 0.005), Moment(share + 0.005))
         ' first what the earlier jobs say, then more and more what this one shows
         Dim all = _seconds
         If x > 0.01 Then
@@ -190,6 +188,13 @@ Public Class Course
         End If
         ' a step that is late is not over: something is always left
         Return Math.Max(all * (1 - x) - (now - last.At), Math.Min(all * (1 - x), now) * 0.1)
+    End Function
+
+    Private Function Moment(share As Double) As Double
+        If share <= 0 Then Return 0
+        Dim i = 0
+        While i < Speeds.Points - 1 AndAlso _curve(i + 1) < share : i += 1 : End While
+        Return Math.Min(1, (i + If(_curve(i + 1) > _curve(i), (share - _curve(i)) / (_curve(i + 1) - _curve(i)), 0)) / Speeds.Points)
     End Function
 
     Public Sub Finished()

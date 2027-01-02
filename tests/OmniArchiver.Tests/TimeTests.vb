@@ -35,11 +35,15 @@ Public Class TimeTests
             For Each last In {True, False}
                 Dim now = 0.0, c As New Course("stays", Some(".bin", 50), 0, 100, Function() now)
                 While now < 20
-                    now += 0.1 : c.Saw(Math.Min(99, now * 9.9))
+                    now += 0.1 : c.Saw(If(now < 10, now * 9.9, 99 + now * 0.01 + If(last, 0, 0.1)))
                     If Not last Then Assert.InRange(c.Left(), 20 - now - 1.5, 20 - now + 1.5)
                 End While
                 c.Finished()
             Next
+            ' and the first time, when nothing is known yet: no number is better than a wrong one
+            Dim t1 As New TimeLeft(), said = 0.0
+            For n = 0 To 100 : said = t1.Ask(n * 0.5, Math.Min(99, n * 5)) : Next
+            Assert.Equal(-1.0, said)
             ' something else entirely: another format, or a size that says nothing
             Assert.Equal(-1.0, Play("other", Some(".txt", 100), 60, 0.5, False))
             ' films go at another speed: once they are known too, each has its own

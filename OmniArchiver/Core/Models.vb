@@ -75,16 +75,19 @@ End Enum
 ''' <summary>One running job: progress, questions, pause and cancel. The window reads the values with a timer.</summary>
 Public Class TimeLeft
     Private ReadOnly _seen As New Queue(Of (At As Double, P As Double))
-    Private _shown As Double = -1, _last As Double
+    Private _shown As Double = -1, _last As Double, _moved As Double, _at As Double = -1
 
     ''' <summary>Seconds left by the speed of the last while, -1 = not known yet. known = what the work itself says, or -1.</summary>
     Public Function Ask(now As Double, percent As Double, Optional known As Double = -1) As Double
         If percent < 0 Then Return -1
+        If Math.Abs(percent - _at) > 0.05 Then _at = percent : _moved = now
         If _seen.Count > 0 AndAlso percent < _seen.Last().P - 0.01 Then _seen.Clear() : _shown = -1
         If _seen.Count = 0 OrElse now - _seen.Last().At >= 0.4 Then _seen.Enqueue((now, percent))
         ' looks back a third of the time, at least 15 seconds: old speeds say little when the files change
         While _seen.Count > 2 AndAlso _seen(1).At <= now - Math.Max(15, now / 3) : _seen.Dequeue() : End While
         Dim first = _seen.Peek(), left1 = known
+        ' it stands still longer than it said it would need: then nobody knows, and a guess would only be wrong
+        If known < 0 AndAlso _shown >= 0 AndAlso now - _moved > Math.Max(3, _shown * 2) Then Return -1
         If known < 0 Then
             If now - first.At < 2 OrElse percent - first.P < 0.3 Then
                 If _shown >= 0 Then _shown = Math.Max(1, _shown - (now - _last)) : _last = now
