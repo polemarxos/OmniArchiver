@@ -326,6 +326,13 @@ Public Class SettingsPage
                                     Shell.SetOpensFiles(open1.Checked) : windows.Visible = open1.Checked
                                 End Sub
         Row(SizeType.AutoSize).Controls.Add(open1) : Row(SizeType.AutoSize).Controls.Add(windows)
+        head("RAR")
+        Dim rar1 = Theme.Txt(RarDialog.State()), rar2 As New Btn(T("Ρύθμιση…", "Set up…"), "", Look.Plain, Sub()
+                                                                                                           Using d As New RarDialog() : d.ShowDialog(main) : End Using
+                                                                                                           rar1.Text = RarDialog.State()
+                                                                                                       End Sub)
+        rar1.Margin = New Padding(0, 6, 12, 0) : rar2.Margin = New Padding(0)
+        Row(SizeType.AutoSize).Controls.Add(Line(rar1, rar2))
         head(T("Λειτουργία", "Behaviour"))
         Dim after = Theme.Tick(T("Άνοιγμα του φακέλου μετά την αποσυμπίεση", "Open the folder after extracting"), s.OpenFolder), slow = Theme.Tick(T("Να δουλεύει σιγά, για να μη βαραίνει ο υπολογιστής", "Work gently, so the computer stays quick"), s.LowPriority)
         Dim news = Theme.Tick(T("Έλεγχος για νέα έκδοση στην αρχή", "Look for a new version at the start"), s.CheckUpdates)

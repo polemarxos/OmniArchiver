@@ -17,6 +17,10 @@ on:
       big:
         description: 'Size in GB of one more .omni test with a big file (0 = none)'
         default: '0'
+      rar:
+        description: 'Also test with the real RAR (downloads the WinRAR trial from rarlab.com)'
+        type: boolean
+        default: false
 
 # one build per branch/tag at a time; a newer push cancels an older build that is still running, but never one started by hand
 concurrency:
@@ -84,8 +88,10 @@ jobs:
         shell: pwsh
         env:
           BIG: ${{ inputs.big || '0' }}
+          RAR: ${{ inputs.rar }}
         run: |
           $env:SEVEN_EXE = "$PWD\publish\tools\7zip\7z.exe"; $env:TOOLS_ROOT = "$PWD\publish\tools"; $env:OMNI_BIG = $env:BIG
+          if ($env:RAR -eq 'true') { $env:RAR_SETUP = "$env:RUNNER_TEMP\winrar-x64-730.exe"; Invoke-WebRequest https://www.rarlab.com/rar/winrar-x64-730.exe -OutFile $env:RAR_SETUP }
           dotnet test tests/OmniArchiver.Tests/OmniArchiver.Tests.vbproj -c Release --logger "console;verbosity=normal"
           if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
 

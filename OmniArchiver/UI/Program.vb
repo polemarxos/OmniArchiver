@@ -32,7 +32,6 @@ Public Module Program
         Lang.Greek = If(prefs.Language = "", Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName = "el", prefs.Language = "el")
         Seven.Exe = Path.Combine(AppContext.BaseDirectory, "tools", "7zip", "7z.exe")
         Toolbox.Root = Path.Combine(AppContext.BaseDirectory, "tools")
-        Formats.RarExe = FindRar()
         Shell.Quick = prefs.Quick : prefs.ForOmni()
         ProgressForm.LowPriority = prefs.LowPriority
 
@@ -105,11 +104,4 @@ Public Module Program
         Application.SetColorMode(If(dark1, SystemColorMode.Dark, SystemColorMode.Classic))
     End Sub
 
-    Private Function FindRar() As String
-        For Each v In {"ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"}
-            Dim p = Environment.GetEnvironmentVariable(v)
-            If p <> "" AndAlso File.Exists(Path.Combine(p, "WinRAR", "Rar.exe")) Then Return Path.Combine(p, "WinRAR", "Rar.exe")
-        Next
-        Return ""
-    End Function
 End Module

@@ -9,7 +9,7 @@ Windows app (VB.NET, .NET 10) that opens, makes and converts archives. Two big t
 ![Home](docs/home.png)
 
 - **Opens** ZIP, 7z, RAR, TAR, GZ, BZ2, XZ, ZST, Brotli, ISO, CAB, ARJ, LZH, WIM, DEB, RPM, VHD, DMG and everything else 7-Zip reads, split ones too. Also ACE, ARC (FreeArc), ZPAQ, PEA, PAQ8O and LPAQ8, its own .omni, and programs (.exe) that carry an archive.
-- **Makes** ZIP, 7z, EXE that opens by itself, TAR, TAR.GZ, TAR.XZ, TAR.ZST, TAR.BZ2, TAR.BR, WIM, ZPAQ, ARC, PEA, LPAQ8, PAQ8O, and RAR when WinRAR is installed. ACE can only be opened: nobody else may make it.
+- **Makes** ZIP, 7z, EXE that opens by itself, TAR, TAR.GZ, TAR.XZ, TAR.ZST, TAR.BZ2, TAR.BR, WIM, ZPAQ, ARC, PEA, LPAQ8, PAQ8O, and with your own copy of Rar.exe also RAR and EXE with all the options of WinRAR (RAR is not free and does not come with this program; Settings > RAR shows how to add it). ACE can only be opened: nobody else may make it.
 - **.omni (experimental):** OmniArchiver's own engine. It opens what is already packed (docx, pdf, png, jpg, zip) and packs it again smaller. Solid or not, password that hides the names, a recovery record and a repair tool, a comment, every block checked while it is made. Deleted files really leave the archive, and renaming packs nothing again. Extracting from the Normal and Highest levels takes about as long as packing. **The format may still change before version 1.0 of the engine: don't keep files you need only in .omni.**
 - Extracts without mess: a folder of its own only when the archive needs one. If files exist it asks once: keep both, replace or leave.
 - Shows an archive like a folder: search, open, drag out, add, delete, rename, new folder. A file edited from inside can go back in.

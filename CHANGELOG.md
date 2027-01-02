@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+
+- RAR without installing WinRAR: download WinRAR from its official page and give OmniArchiver that file once (Settings > RAR, or Compress > Others > RAR). It keeps a copy of Rar.exe in its own folder. An installed WinRAR still works too
+- EXE with RAR: choose "Made with RAR" and set everything WinRAR offers: folder, programs to run before and after, silent and temporary mode, updating, texts, license, icon and logo, shortcuts, files to delete, administrator rights, kind of EXE. The choices can be saved and opened again
+- RAR archives: solid, recovery record, dictionary, identical files once, BLAKE2 and lock
+
 ## 1.4.1
 
 - The progress window shows the percent and the time left from the start, for every format. ZPAQ, ARC, PEA and PAQ show them too, and PAQ8O tells exactly how far it is

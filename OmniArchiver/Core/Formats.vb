@@ -19,7 +19,6 @@ End Class
 
 Public Module Formats
     ''' <summary>Only when a WinRAR is installed; its Rar.exe makes the RAR files.</summary>
-    Public Property RarExe As String = ""
 
     Public Function Creatable() As List(Of PackFormat)
         Dim l As New List(Of PackFormat) From {
@@ -34,7 +33,8 @@ Public Module Formats
             New PackFormat With {.Id = "tar", .Ext = ".tar", .Name = "TAR", .About = T("Όλα σε ένα αρχείο, χωρίς συμπίεση", "Everything in one file, no compression"), .Levels = False},
             New PackFormat With {.Id = "wim", .Ext = ".wim", .Name = "WIM", .About = T("Εικόνα των Windows, χωρίς συμπίεση", "Windows image, no compression"), .Levels = False}}
         If Toolbox.Has("omni") Then l.Insert(3, New PackFormat With {.Id = "omni", .Ext = Omni.Ending, .Name = "OMNI", .About = T("Δοκιμαστικό. Η μηχανή του OmniArchiver", "Experimental. OmniArchiver's own engine"), .Password = True, .HideNames = True, .AlwaysHides = True, .LevelNames = Omni.LevelNames(), .StartLevel = 1})
-        If RarExe <> "" Then l.Insert(3, New PackFormat With {.Id = "rar", .Ext = ".rar", .Name = "RAR", .About = T("Με το WinRAR του υπολογιστή", "With this computer's WinRAR"), .Password = True, .HideNames = True, .Volumes = True})
+        If RarTool.Ready() Then l.Insert(3, New PackFormat With {.Id = "rar", .Ext = ".rar", .Name = "RAR", .About = T("Με το δικό σου Rar.exe", "With your own Rar.exe"), .Password = True, .HideNames = True, .Volumes = True})
+        If RarTool.CanMakeExe() Then l.Add(New PackFormat With {.Id = "rarsfx", .Ext = ".exe", .Name = T("EXE με RAR", "EXE with RAR"), .About = T("Ανοίγει μόνο του, με όλες τις επιλογές του WinRAR", "Opens by itself, with all the options of WinRAR"), .Password = True, .HideNames = True, .Volumes = True})
         If Toolbox.Has("zpaq") Then l.Add(New PackFormat With {.Id = "zpaq", .Ext = ".zpaq", .Name = "ZPAQ", .About = T("Πολύ μικρό και πολύ αργό, για αντίγραφα ασφαλείας", "Very small and very slow, for backups"), .Password = True})
         If Toolbox.Has("arc") Then l.Add(New PackFormat With {.Id = "arc", .Ext = ".arc", .Name = "ARC", .About = T("FreeArc: μικρό και γρήγορο", "FreeArc: small and fast"), .Password = True, .HideNames = True})
         If Toolbox.Has("pea") Then l.Add(New PackFormat With {.Id = "pea", .Ext = ".pea", .Name = "PEA", .About = T("Του PeaZip, με τριπλή κρυπτογράφηση", "From PeaZip, with triple encryption"), .Password = True})

@@ -23,6 +23,8 @@ Public Class PackRequest
     Public Property Threads As Integer
     ''' <summary>After a successful test the originals go to the Recycle Bin.</summary>
     Public Property RemoveSources As Boolean
+    ''' <summary>Only for rar and for exe made with RAR. Nothing = the usual.</summary>
+    Public Property Rar As RarOptions
 End Class
 
 ''' <summary>Makes new archives.</summary>
@@ -92,7 +94,13 @@ Public Module Packer
             If files.Count = 0 Then Throw New UserException(T("Δεν δημιουργήθηκε αρχείο.", "No archive was made."))
             If testing Then
                 w.Part(whole.From + (whole.UpTo - whole.From) * share, whole.UpTo)
-                TestNew(w, files(0), q.Password)
+                If q.FormatId = "rarsfx" Then
+                    w.Stage = T("Έλεγχος του νέου αρχείου", "Testing the new archive")
+                    Dim seen = RarTool.Test(w, files(0), q.Password)
+                    If seen.Code <> 0 Then Throw New UserException(T("Το νέο αρχείο δεν πέρασε τον έλεγχο: ", "The new archive failed the test: ") & Seven.Explain(seen))
+                Else
+                    TestNew(w, files(0), q.Password)
+                End If
                 w.Part(whole.From, whole.UpTo)
             End If
             Dim made As New List(Of String)
@@ -146,17 +154,7 @@ Public Module Packer
     End Function
 
     Private Function Make(w As Work, q As PackRequest, f As PackFormat, sources As IReadOnlyList(Of String), list As String, target As String, mark As String) As ToolRun
-        If q.FormatId = "rar" Then
-            ' Rar.exe reads lists in UTF-16 with -scul
-            File.WriteAllLines(list, sources, Text.Encoding.Unicode)
-            Dim a As New List(Of String) From {"a", "-m" & {0, 1, 3, 4, 5}(q.Level), "-ep1", "-r", "-y", "-scul", "-idcd", "-x*\" & mark & "*"}
-            If q.Password <> "" Then a.Add(If(q.HideNames, "-hp", "-p") & q.Password)
-            If q.VolumeBytes > 0 Then a.Add("-v" & q.VolumeBytes & "b")
-            a.AddRange({"--", target, "@" & list})
-            Dim r = Seven.Launch(w, Formats.RarExe, a, "")
-            If r.Code = 10 Then r.Code = 1
-            Return r
-        End If
+        If q.FormatId = "rar" OrElse q.FormatId = "rarsfx" Then Return RarTool.Create(w, q, sources, list, target, mark)
         If q.FormatId = "omni" Then Return Omni.Create(w, q, sources, target, mark)
         If Outsiders.Contains(q.FormatId) Then Return MakeOutside(w, q, sources, list, target)
         If Not f.Id.StartsWith("tar.", StringComparison.Ordinal) Then

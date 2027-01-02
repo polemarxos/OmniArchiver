@@ -20,6 +20,9 @@ Public Class PackPage
     ''' <summary>Only for .omni, and only for the other formats.</summary>
     Private ReadOnly _forOmni As New List(Of Control), _forOthers As New List(Of Control)
     Private _usual As Integer, _own As Integer
+    ''' <summary>An .exe is made by 7-Zip or by the user's own RAR.</summary>
+    Private ReadOnly _maker As ComboBox = Theme.Combo({"7-Zip", "RAR"}, 0, 190), _makerRow As Control, _rarButton As Btn
+    Private _rar As New RarOptions(), _sfx As New RarOptions()
     Private ReadOnly _pass As TextBox = Theme.Box(226)
     Private ReadOnly _hide As CheckBox = Theme.Tick(T("Να μη φαίνονται ούτε τα ονόματα", "Hide the names too"), True)
     Private ReadOnly _key As Btn
@@ -79,8 +82,19 @@ Public Class PackPage
             _kinds.Add(b) : kinds.Controls.Add(b)
         Next
         _more = New Btn(T("Άλλα", "Others"), "down", Look.Plain) With {.Margin = New Padding(0)}
-        AddHandler _more.Click, Sub() MenuLook.Make(Formats.Creatable().Where(Function(f) Not Front().Contains(f.Id)).Select(Function(f) (f.Name & "   " & f.About, CType(Sub() Choose(f.Id), Action))).ToArray()).Show(_more, 0, _more.Height)
+        AddHandler _more.Click, Sub()
+                                    Dim l = Formats.Creatable().Where(Function(f) f.Id <> "rarsfx" AndAlso Not Front().Contains(f.Id)).Select(Function(f) (f.Name & "   " & f.About, CType(Sub() Choose(f.Id), Action))).ToList()
+                                    If Not RarTool.Ready() Then l.Insert(0, (T("RAR   Θέλει μία φορά το Rar.exe σου…", "RAR   Needs your Rar.exe once…"), Sub() BringRar("rar")))
+                                    MenuLook.Make(l.ToArray()).Show(_more, 0, _more.Height)
+                                End Sub
         kinds.Controls.Add(_more) : right.Controls.Add(kinds) : right.Controls.Add(_about)
+        Dim ml = Theme.Txt(T("Φτιάχνεται με", "Made with"))
+        ml.AutoSize = False : ml.Size = New Size(110, 30) : ml.TextAlign = ContentAlignment.MiddleLeft : ml.Margin = New Padding(0)
+        _maker.Margin = New Padding(0, 2, 0, 0) : _maker.AccessibleName = ml.Text
+        _makerRow = Line(ml, _maker) : _makerRow.Margin = New Padding(0, 0, 0, 2) : right.Controls.Add(_makerRow)
+        AddHandler _maker.SelectionChangeCommitted, Sub() If _maker.SelectedIndex = 0 Then Choose("sfx") Else If RarTool.CanMakeExe() Then Choose("rarsfx") Else BringRar("rarsfx")
+        _rarButton = New Btn("", "gear", Look.Plain, AddressOf AskRar) With {.Margin = New Padding(0, 2, 0, 4)}
+        right.Controls.Add(_rarButton)
         _warn.MaximumSize = New Size(312, 0) : _warn.Text = Omni.Warning() : right.Controls.Add(_warn) : _forOmni.Add(_warn)
         head(T("Πόσο να συμπιεστεί", "How much compression"))
         _usual = main.Prefs.Level : _own = main.Prefs.OmniLevel
@@ -219,6 +233,25 @@ Public Class PackPage
         Return p.Substring(0, p.Length - ext.Length)
     End Function
 
+    ''' <summary>Shows how to add Rar.exe; if it is there afterwards, that format is chosen.</summary>
+    Private Sub BringRar(id As String)
+        Using d As New RarDialog() : d.ShowDialog(Main) : End Using
+        If If(id = "rar", RarTool.Ready(), RarTool.CanMakeExe()) Then Choose(id) Else _maker.SelectedIndex = 0
+    End Sub
+    Private Sub AskRar()
+        Dim exe = _id = "rarsfx"
+        Using d As New RarOptionsDialog(If(exe, _sfx, _rar), exe)
+            If d.ShowDialog(Main) <> DialogResult.OK Then Return
+            If exe Then _sfx = d.Result Else _rar = d.Result
+        End Using
+        RarLabel()
+    End Sub
+    ''' <summary>The button says whether something has been changed.</summary>
+    Private Sub RarLabel()
+        Dim exe = _id = "rarsfx", o = If(exe, _sfx, _rar), same = System.Text.Json.JsonSerializer.Serialize(o) = System.Text.Json.JsonSerializer.Serialize(New RarOptions())
+        _rarButton.Text = If(exe, T("Επιλογές για το EXE…", "Options for the EXE…"), T("Επιλογές για το RAR…", "Options for the RAR…")) & If(same, "", "  ✓")
+    End Sub
+
     Friend Sub Choose(id As String)
         Dim f = Formats.ById(id), omni1 = f.Id = "omni"
         If _id = "omni" Then _own = _level.Value Else _usual = _level.Value
@@ -226,7 +259,8 @@ Public Class PackPage
         _level.SetNames(If(f.LevelNames, LevelNames()), If(omni1, _own, _usual))
         For Each c In _forOmni : c.Visible = omni1 : Next
         For Each c In _forOthers : c.Visible = Not omni1 : Next
-        For Each b In _kinds : b.Chosen = CStr(b.Tag) = _id : Next
+        For Each b In _kinds : b.Chosen = CStr(b.Tag) = If(_id = "rarsfx", "sfx", _id) : Next
+        _makerRow.Visible = _id = "sfx" OrElse _id = "rarsfx" : _maker.SelectedIndex = If(_id = "rarsfx", 1, 0) : _rarButton.Visible = _id = "rar" OrElse _id = "rarsfx" : RarLabel()
         Dim other = Not _kinds.Any(Function(b) b.Chosen)
         _more.Chosen = other : _more.Text = If(other, f.Name, T("Άλλα", "Others"))
         _about.Text = If(omni1, T("Η μηχανή συμπίεσης του OmniArchiver", "OmniArchiver's own engine"), f.About)
@@ -267,7 +301,7 @@ Public Class PackPage
         If name.EndsWith(f.Ext, StringComparison.OrdinalIgnoreCase) Then name = name.Substring(0, name.Length - f.Ext.Length)
         If Not Path.IsPathFullyQualified(folder) Then Notice.Show(Main, T("Διάλεξε πού θα μπει", "Choose where to put it"), T("Γράψε φάκελο κάτω ή πάτησε «…».", "Type a folder below or press ""…"".")) : Return
         If Not _each.Checked AndAlso (name = "" OrElse name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) Then Notice.Show(Main, T("Το όνομα δεν γίνεται", "The name is not possible"), T("Γράψε ένα όνομα χωρίς \ / : * ? "" < > |", "Type a name without \ / : * ? "" < > |")) : Return
-        Dim q As New PackRequest With {.Sources = _files.Select(Function(x) x.Path).ToList(), .FormatId = _id, .Level = _level.Value, .Solid = _solid.SelectedIndex, .Recovery = Records(_record.SelectedIndex), .Threads = _cores.SelectedIndex, .HideNames = _hide.Checked, .Separate = _each.Checked, .Test = _test.Checked, .RemoveSources = _bin.Checked,
+        Dim q As New PackRequest With {.Sources = _files.Select(Function(x) x.Path).ToList(), .FormatId = _id, .Level = _level.Value, .Solid = _solid.SelectedIndex, .Recovery = Records(_record.SelectedIndex), .Threads = _cores.SelectedIndex, .HideNames = _hide.Checked, .Separate = _each.Checked, .Rar = If(_id = "rarsfx", _sfx, If(_id = "rar", _rar, Nothing)), .Test = _test.Checked, .RemoveSources = _bin.Checked,
             .Target = Path.Combine(folder, name & f.Ext), .VolumeBytes = If(f.Volumes, {0L, 25L << 20, 100L << 20, 700L << 20, (4L << 30) - 1, _custom}(_split.SelectedIndex), 0)}
         If f.Password Then
             Try

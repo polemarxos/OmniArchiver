@@ -89,6 +89,16 @@ Public Module SelfTest
             pose("11-hash", New HashDialog(zip, sums))
             pose("12-duplicates", New DuplicatesForm(twins))
             pose("14-quick", New QuickDialog())
+            pose("22-rar-setup", New RarDialog())
+            packing.Choose("sfx") : f.Go("pack") : Await shot("23-exe-pack", f) : packing.Choose("7z")
+            Dim sample As New RarOptions With {.Folder = T("Το πρόγραμμά μου", "My program"), .Place = 0, .RunAfter = "setup.exe", .Title = T("Το πρόγραμμά μου 1.0", "My program 1.0"), .Message = T("Ευχαριστώ που το κατέβασες.", "Thank you for downloading it."), .Replace = 1}
+            sample.Shortcuts.Add(New RarShortcut With {.File = "program.exe", .Name = T("Το πρόγραμμά μου", "My program")})
+            For i = 0 To 10
+                Dim at = i, d As New RarOptionsDialog(sample, True)
+                check("options page " & i, d.PageCount = 11 AndAlso d.Result.Script() = sample.Script())
+                d.GoTo1(at) : pose("24-exe-options-" & i.ToString("00"), d)
+            Next
+            pose("25-rar-options", New RarOptionsDialog(New RarOptions With {.Recovery = 5}, False))
             Dim quick1 As New QuickDialog()
             quick1.Choose("omni") : pose("20-omni-quick", quick1)
             pose("21-omni-comment", New CommentDialog(Path.GetFileName(own), T("Διακοπές του 2026." & vbCrLf & "Οι φωτογραφίες είναι όλες εδώ.", "Holidays of 2026." & vbCrLf & "All the photos are here.")))
